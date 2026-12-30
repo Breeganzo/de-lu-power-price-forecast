@@ -1,206 +1,97 @@
 # Model Results
 
-## Model Comparison (Walk-Forward Validation, 90-day test period)
+Test period: 2025-12-01 to 2026-11-30 (365 delivery days, 8760 hours). Every forecast is out of sample: the models are refitted for each delivery day on all earlier days.
 
-We run four models to isolate what drives performance:
+## Model comparison
 
-| Model | Features | MAE (€/MWh) | RMSE | P95 | vs Naive |
-|-------|----------|-------------|------|-----|----------|
-| Seasonal Naive | — | 42.39 | 60.66 | 117.96 | baseline |
-| Ridge Regression | 25 (lagged) | 30.15 | 42.18 | 84.10 | 28.9% |
-| **LightGBM (lagged-only)** | 25 (lagged) | **28.57** | 40.91 | 79.61 | **32.6%** |
-| LightGBM (+ DA forecasts) | 30 (lagged + forward) | 16.59 | 26.20 | 45.34 | 60.9% |
+| Model | Features | MAE (€/MWh) | RMSE | 95th pct. abs. error | MAE vs naive |
+|-------|----------|-------------|------|----------------------|--------------|
+| Seasonal naive (same hour last week) | - | 43.68 | 66.59 | 139.83 | baseline |
+| Ridge regression | 26 base | 30.48 | 43.62 | 87.50 | -30.2% |
+| LightGBM, base features | 26 base | 29.35 | 43.16 | 84.20 | -32.8% |
+| LightGBM, base + TSO forecasts | 30 | 16.92 | 26.82 | 48.94 | -61.3% |
 
-### What This Table Tells a Trader
+Base features use only prices up to D-1 and measured fundamentals up to D-2, so they are available before the 12:00 auction on D-1. The TSO forecast model adds the system operators' day-ahead wind, solar and load forecasts for the delivery day. Their official publication deadline for wind and solar is 18:00 on D-1, after the auction, so that row shows what forecast information of this quality is worth, not a strictly pre-auction result.
 
-1. **Ridge vs Naive (29% improvement):** Linear relationships between fundamentals and price already explain a significant chunk. The merit-order (residual load → marginal cost) is approximately linear within a regime.
-2. **LightGBM vs Ridge (4pp additional):** Gradient boosting captures nonlinear interactions: e.g., wind penetration only crashes prices below zero when BOTH wind is high AND demand is low (weekend nights). Ridge cannot model this interaction.
-3. **Forward-enhanced vs Lagged-only (28pp additional):** Day-ahead wind/solar/load forecasts add value because they represent the information the market actually prices at the DA auction. These are real ENTSO-E A69 forecasts (published pre-auction, ~12:00 D-1). The improvement quantifies the value of TSO forecasts for short-term price prediction.
+## Validation of the base model
 
-## Deep Validation (Lagged-Only Model — Honest Metrics)
+| Metric | Value | Meaning |
+|--------|-------|---------|
+| Relative MAE | 0.67 | MAE divided by the naive MAE; below 1 beats the baseline |
+| Mean bias | -3.12 €/MWh | Forecast minus actual, averaged |
+| Direction accuracy | 65.3% | Price above or below the same hour yesterday, called correctly |
+| Interval coverage | 89.4% | Actual price inside the 90% band (raw quantile band: 72.2%) |
+| Average interval width | 118.9 €/MWh | |
+| MAE, peak hours | 35.91 €/MWh | Monday to Friday, 08:00-20:00 |
+| MAE, off-peak hours | 25.70 €/MWh | |
+| MAE, calm days | 25.69 €/MWh | Days with below-median price spread |
+| MAE, volatile days | 33.02 €/MWh | Days with above-median price spread |
+| MAE, negative-price hours | 40.86 €/MWh | 462 hours with a price below zero |
+| MAE, other hours | 28.71 €/MWh | |
+| Diebold-Mariano vs naive | 6.17 (p < 0.001) | Daily absolute-error differential, Newey-West variance, one-sided |
+| Diebold-Mariano, TSO model vs base | 11.25 (p < 0.001) | Same test, TSO forecast model against the base model |
 
-| Metric | Value | Interpretation |
-|--------|-------|----------------|
-| Direction Accuracy | 54.5% | Model predicts correct price direction (up/down) |
-| Prediction Interval Coverage | 92.9% | % of actuals within [P2, P98] band (target: 96%) |
-| Avg Interval Width | €136.9/MWh | Narrower = more confident |
-| Calm Day MAE | €26.46/MWh | Performance on low-volatility days |
-| Volatile Day MAE | €30.69/MWh | Performance on high-volatility days |
-| Peak Hour MAE (8-20) | €33.20/MWh | Performance during trading hours |
-| Off-peak MAE | €23.10/MWh | Performance overnight |
-| Diebold-Mariano stat | 10.70 | Statistical test: LightGBM vs naive |
-| DM p-value | 0.0000 | Highly significant (p<0.01) |
+The same metrics for the TSO forecast model: direction accuracy 81.7%, interval coverage 89.1% at an average width of 77.5 €/MWh, peak MAE 20.79, off-peak MAE 14.77, negative-price hours MAE 25.69 €/MWh.
 
-### Why the Model Struggles at Peak Hours
+## Prediction intervals
 
-Peak MAE (€33) is 1.4× worse than off-peak (€23). This is expected because:
-- Peak hours (8:00-20:00 weekdays) are when **ramping, storage arbitrage, and interconnector congestion** create price spikes
-- These events are driven by real-time balancing — fundamentals alone cannot predict them
-- In production: adding EEX intraday auction results + balancing market data would improve peak forecasting
+The 90% band comes from two LightGBM quantile models (0.05 and 0.95), adjusted each day by conformalized quantile regression on the previous 28 days of out-of-sample errors. Those days lie before the delivery day, so the test period never tunes its own intervals.
 
-### Prediction Interval Calibration
+## Feature importance, base model
 
-The quantile regression (P2/P98) is calibrated using **split-conformal prediction**: the first 30% of the test set computes conformity scores (how much actuals exceed raw quantile bounds), then the 96th percentile of those scores widens the intervals on the remaining data. This lightweight MAPIE-equivalent approach improves coverage toward the 96% target while keeping intervals informatively narrow. Empirical coverage: 93%.
+Share of the total loss reduction (gain) in the model fitted for the last test day.
 
-## Validation Approach
+| Rank | Feature | Gain share | What it carries |
+|------|---------|-----------|-----------------|
+| 1 | price_lag_24h | 53.4% | Price of the same hour yesterday |
+| 2 | price_lag_168h | 6.7% | Price of the same hour last week |
+| 3 | price_lag_48h | 5.9% | Price of the same hour two days ago |
+| 4 | dow | 4.6% | Weekday pattern of industrial and commercial demand |
+| 5 | price_7d_mean | 3.9% | Price level of the past week |
+| 6 | price_7d_std | 2.9% | Price volatility of the past week |
+| 7 | gas_lag_168h | 2.7% | Gas-fired output last week |
+| 8 | wind_7d_mean | 2.5% | Wind regime of the past week |
+| 9 | price_spread_24_168 | 2.0% | Yesterday against last week: is the price level moving? |
+| 10 | load_24h_mean | 1.9% | Average demand over the latest fully measured day |
 
-- **Method:** Walk-forward (expanding window) — mimics live trading exactly
-- **Training:** Min 365 days, expanding daily
-- **Test period:** Last 90 days (Mar-May 2026)
-- **Prediction:** Next-day hourly prices (24 hours ahead)
-- **No leakage:** All lagged features use data from t-24h or earlier
-- **Forward features:** Day-ahead forecasts (available pre-auction, 12:00 D-1)
-- **Quantile regression:** P2/P98 trained alongside point forecast (wider for fat tails)
-- **Submission uses lagged-only model** (honest, reproducible without DA forecast API)
+## Feature importance, TSO forecast model
 
-## Top 10 Features — Lagged-Only Model (by importance)
+| Rank | Feature | Gain share | What it carries |
+|------|---------|-----------|-----------------|
+| 1 | residual_load_forecast | 41.5% | Forecast demand left for dispatchable plants after wind and solar |
+| 2 | price_lag_24h | 22.7% | Price of the same hour yesterday |
+| 3 | price_lag_48h | 7.8% | Price of the same hour two days ago |
+| 4 | price_lag_168h | 5.4% | Price of the same hour last week |
+| 5 | wind_forecast_da | 4.6% | TSO wind forecast for the delivery hour |
 
-| Rank | Feature | Importance | Why It Matters |
-|------|---------|-----------|----------------|
-| 1 | price_7d_std | 1189 | Weekly volatility = model scales uncertainty in volatile periods |
-| 2 | wind_7d_mean | 1154 | Wind regime = sustained high wind depresses prices for days |
-| 3 | price_7d_mean | 1102 | Weekly average = regime detection (high vs low price environment) |
-| 4 | load_24h_mean | 896 | Load level = demand fundamental (high load → expensive thermal on margin) |
-| 5 | price_lag_24h | 788 | Yesterday's price = strongest autoregressive signal (mean reversion) |
-| 6 | wind_lag_168h | 681 | Last week wind = wind patterns have ~7-day cycles (weather systems) |
-| 7 | gas_lag_24h | 677 | Gas gen indicates thermal dispatch depth — when gas ramps up, merit order shifts right, marginal cost rises |
-| 8 | price_lag_48h | 646 | Two days ago = captures multi-day weather patterns |
-| 9 | price_lag_168h | 588 | Same hour last week = weekly seasonality baseline |
-| 10 | solar_forecast_error_lag24 | 515 | Persistent TSO solar over-prediction → market priced more supply than materialised → upward price correction |
+# Products and hour selection
 
-## Top 5 Features — Forward-Enhanced Model
+## Accuracy at product level
 
-| Rank | Feature | Importance | Why It Matters |
-|------|---------|-----------|----------------|
-| 1 | residual_load_forecast | 1082 | Residual load = how much thermal needed = determines marginal cost |
-| 2 | wind_forecast_da | 826 | DA wind forecast = what the market prices in at the auction |
-| 3 | price_lag_24h | 791 | Yesterday's price = strongest autoregressive signal (mean reversion) |
-| 4 | price_7d_std | 663 | Weekly volatility = model scales uncertainty in volatile periods |
-| 5 | price_lag_168h | 628 | Same hour last week = weekly seasonality baseline |
+Hourly forecasts averaged into the daily base (all hours), peak (Monday to Friday, 08:00-20:00) and off-peak products, and into weekly baseload over the 52 complete weeks of the test period. The weekly figure averages seven successive day-ahead forecasts; it is not a week-ahead forecast.
 
-## Target Choice Justification
+| Model | Day base MAE | Day peak MAE | Day off-peak MAE | Day base bias | Week base MAE |
+|-------|--------------|--------------|------------------|---------------|---------------|
+| Seasonal naive | 39.29 | 51.69 | 32.82 | -2.38 | 21.55 |
+| LightGBM, base features | 23.12 | 31.56 | 19.71 | -3.13 | 8.79 |
+| LightGBM, base + TSO forecasts | 12.26 | 16.92 | 10.98 | -5.66 | 7.78 |
 
-**Option A (recommended):** Forecast next-day hourly DA prices.
-- Hourly granularity captures peak/off-peak shape dynamics
-- Weekly/monthly averages derived from hourly forecasts (see Task 3)
-- Enables hour-by-hour mispricing detection for traders
-- Prediction intervals enable position sizing (wider interval = less confidence = smaller size)
+All values in €/MWh. Bias is forecast minus actual.
 
-## Forward Features: Real ENTSO-E DA Forecasts
+## Choosing hours with the forecast
 
-The forward-enhanced model uses **real** DA generation/load forecasts from ENTSO-E API:
-- Wind forecast: A69 endpoint, psrType B19 (onshore) + B18 (offshore)
-- Solar forecast: A69 endpoint, psrType B16
-- Load forecast: A65 endpoint, processType A01
+Each day, buy the 4 hours the forecast ranks cheapest and sell the 4 it ranks dearest, one MWh per hour, at the realised day-ahead prices. With perfect foresight this spread averages 125.57 €/MWh over the test period.
 
-These forecasts are published before the DA auction (~12:00 D-1) and represent 
-the fundamental information available to market participants at decision time.
+| Hours chosen with | Realised spread (€/MWh) | Share of perfect foresight |
+|-------------------|-------------------------|----------------------------|
+| Seasonal naive | 108.34 | 86.3% |
+| LightGBM, base features | 113.21 | 90.2% |
+| LightGBM, base + TSO forecasts | 121.50 | 96.8% |
 
-**The submission.csv uses the lagged-only model** as the conservative baseline — 
-it requires no forward data access and represents what any participant could reproduce.
+This ignores storage losses, power and energy limits beyond the hour count, and any effect of the asset's own bids on the price. It measures how well the forecast orders the hours of a day, which is what scheduling a flexible asset in the day-ahead auction depends on.
 
-# Prompt Curve Translation
+## What is not claimed
 
-## Method
-
-1. Aggregate hourly forecasts into delivery-period averages (baseload, peak, off-peak)
-2. Compare model fair value to forward price reference
-3. Generate confidence-weighted directional signal
-4. Size position proportional to edge magnitude × model confidence
-
-## Trading View (Last Week of Test)
-
-### Fair Value Estimates
-
-| Product | Model Fair Value | 90% Interval | Forward Ref | Edge |
-|---------|-----------------|--------------|-------------|------|
-| Week-ahead baseload | €80.56/MWh | [€41.10, €118.62] | €92.80 | €-12.24 |
-| Week-ahead peak | €34.57/MWh | - | - | - |
-| Week-ahead off-peak | €109.58/MWh | - | - | - |
-| Peak/off-peak spread | €-75.00/MWh | - | - | - |
-
-### Position Recommendation
-
-- **Direction:** SHORT prompt-week baseload
-- **Edge:** €-12.24/MWh (model vs forward reference)
-- **Model confidence:** 90%
-- **Recommended size:** 18.0 MW
-- **Product:** EEX/EPEX prompt-week baseload future
-- **Expected P&L (if correct):** €37,008 (18.0 MW × €12.24/MWh × 168h)
-- **Max adverse (90% interval):** €78,086
-- **Risk/reward ratio:** 0.47
-
-### Signal Performance (Backtest)
-
-| Signal | Count | Next-24h Directional Accuracy |
-|--------|-------|------------------------------|
-| BUY | 39 | 94.9% profitable |
-| SELL | 63 | 69.8% profitable |
-| Combined | 102 | 79.4% hit rate |
-
-### P&L Backtest (1 MW per signal, 24h holding period)
-
-- **Total P&L:** €8,047
-- **Avg win:** €104.64/MWh
-- **Avg loss:** €-20.42/MWh
-- **Win/loss ratio:** 5.12x
-- **Annualised Sharpe:** 12.13
-- **Signals per day:** 1.1
-- **Transaction cost:** €0.10/MWh round-trip (€0.05/MWh per side)
-
-*Note: P&L includes €0.10/MWh round-trip transaction cost (bid-ask spread). No slippage or position limits applied.*
-*Forward reference uses exponentially-weighted 7-day mean (halflife=72h) as proxy for EEX prompt-week settlement.*
-
-### How to Express This View
-
-1. **Primary:** SHORT 18.0 MW prompt-week baseload at EEX
-   - Entry: current forward (€93), Target: model fair value (€81)
-   - Stop-loss: exit if forward moves above €68 (2× edge against)
-2. **Shape trade:** If peak/off-peak spread (-75 €/MWh) diverges from historical (62 €/MWh std), trade the spread
-3. **Hourly blocks:** Specific hours where |deviation| > 2σ are candidates for block trades
-
-### Signal Invalidation Conditions
-
-The position should be CLOSED or signal IGNORED if:
-- Wind forecast revision > 5 GW from yesterday (supply fundamental shifted)
-- Unplanned power plant outage > 2 GW capacity (supply shock not in model)
-- Gas price (TTF front-month) moves > 10% intraday (marginal cost shifted)
-- Interconnector outage DE↔neighbouring zone (flow disrupted)
-- Model error over last 3 days exceeds 2× historical average MAE
-- Prediction interval width > 2× median (€154/MWh = low confidence → reduce size or exit)
-
-### Data Limitations & Production Upgrades
-
-| This Prototype | Production Version |
-|---------------|-------------------|
-| Forward proxy (EWM 7-day, halflife=72h) | EEX prompt-week baseload settlement (daily) |
-| Transaction cost: €0.10/MWh flat | Venue-specific spread + market impact model |
-| DA forecasts from ENTSO-E A69 (batch) | Live streaming ENTSO-E A69 feed (real-time) |
-| No gas/carbon features | TTF front-month + EU ETS settlement (ICE/EEX) |
-| No cross-border flows | ENTSO-E scheduled commercial exchanges |
-| No outage data | ENTSO-E unavailability (A78) |
-| Static thresholds | Adaptive thresholds calibrated weekly |
-
-### Signal Distribution (Full Test Period)
-
-| Signal | Count | % |
-|--------|-------|---|
-| HOLD | 2105 | 95.4% |
-| SELL | 63 | 2.9% |
-| BUY | 39 | 1.8% |
-## AI-Generated Feature Explanations
-
-1. price_7d_std: Volatility affects merit order.
-2. wind_7d_mean: Wind supply impacts prices.
-3. price_7d_mean: Recent prices influence bidding.
-4. load_24h_mean: Demand drives price formation.
-5. price_lag_24h: Yesterday's price sets today's floor.
-6. wind_lag_168h: Weekly wind patterns matter.
-7. gas_lag_24h: Gas prices influence power bidding.
-8. price_lag_48h: 2-day price momentum is key.
-9. price_lag_168h: Weekly price trends persist.
-10. solar_forecast_error_lag24: Solar forecast errors impact supply.
-
-## AI Model Diagnosis
-
-The model performs well in off-peak hours, with a lower MAE of €23.10/MWh, but struggles during peak hours, with a higher MAE of €33.20/MWh, indicating potential issues with capturing demand-driven price spikes. The significant gap between peak and off-peak MAE values suggests that the model may be missing features related to European power market fundamentals, such as German-Austrian cross-border transmission capacities or French nuclear availability, which can impact peak-hour pricing. The large difference in MAE between peak and off-peak hours implies that the model could benefit from incorporating more detailed data on European power grid operations, such as EEX Phelix or APX ENDEX spot prices. To improve the model, incorporating data from the European Network of Transmission System Operators for Electricity (ENTSO-E) on cross-border transmission capacities and grid congestion could help better capture peak-hour price dynamics. Additionally, the model's relatively low direction accuracy of 54.5% and significant DM test p-value suggest that there may be other market-specific factors at play that are not being adequately captured.
+- No trading profit. The data has no forward or futures prices, so there is nothing to mark a position against.
+- No intraday or balancing view. The target is the day-ahead auction price only.
+- Since 1 October 2025 the auction clears in 15-minute steps. The target here is the hourly average of those prices.

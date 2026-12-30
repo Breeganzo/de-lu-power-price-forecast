@@ -1,6 +1,5 @@
 """
-Figure generation for the submission.
-Produces at least 2 required figures/tables.
+Figures for the reports. All model figures show the base model unless stated.
 """
 import logging
 import pandas as pd
@@ -14,12 +13,15 @@ logger = logging.getLogger(__name__)
 
 
 def generate_figures(df: pd.DataFrame, results: dict):
-    """Generate all submission figures."""
+    """Generate all figures."""
     logger.info("=" * 60)
     logger.info("GENERATING FIGURES")
     logger.info("=" * 60)
 
     plt.style.use("seaborn-v0_8-whitegrid")
+    all_results = results
+    results = _legacy_view(results["base"])
+    results["tso_pred"] = all_results["tso"]["test"]["pred"].values
 
     # Figure 1: DA Price Time Series with fundamentals
     fig1_path = plot_price_series(df)
@@ -61,7 +63,7 @@ def plot_price_series(df: pd.DataFrame) -> str:
     ax1.plot(daily.index, daily["price_eur_mwh"], color="navy", linewidth=0.8)
     ax1.axhline(y=0, color="red", linestyle="--", linewidth=0.5, alpha=0.7)
     ax1.set_ylabel("Day-Ahead Price (€/MWh)")
-    ax1.set_title("DE-LU Day-Ahead Prices & Renewable Generation (Jun 2024 – Jun 2026)")
+    ax1.set_title("DE-LU Day-Ahead Prices & Renewable Generation (Jan 2023 – Nov 2026), daily means")
     ax1.legend(["DA Price", "Zero line"])
 
     ax2.fill_between(daily.index, 0, daily["wind_mw"] / 1000, alpha=0.6, label="Wind (GW)")
@@ -76,7 +78,7 @@ def plot_price_series(df: pd.DataFrame) -> str:
     path = FIGURES_DIR / "da_prices_and_renewables.png"
     plt.savefig(path, dpi=150, bbox_inches="tight")
     plt.close()
-    return str(path)
+    return f"outputs/figures/{path.name}"
 
 
 def plot_forecast_vs_actual(results: dict) -> str:
@@ -86,22 +88,24 @@ def plot_forecast_vs_actual(results: dict) -> str:
     timestamps = results["timestamps"]
     actuals = results["actuals"]
     preds = results["preds_lgbm"]
-    q10 = results["preds_q10"]
-    q90 = results["preds_q90"]
+    lo = results["preds_lo"]
+    hi = results["preds_hi"]
 
     # Plot last 2 weeks for readability
     n_show = min(336, len(actuals))  # 14 days × 24h
     ts = timestamps[-n_show:]
-    ax.fill_between(ts, q10[-n_show:], q90[-n_show:],
-                    alpha=0.2, color="orangered", label="90% Prediction Interval")
+    ax.fill_between(ts, lo[-n_show:], hi[-n_show:],
+                    alpha=0.2, color="orangered", label="90% prediction interval (base model)")
     ax.plot(ts, actuals[-n_show:],
             color="navy", linewidth=1, label="Actual", alpha=0.8)
     ax.plot(ts, preds[-n_show:],
-            color="orangered", linewidth=1, label="LightGBM Forecast", alpha=0.8)
+            color="orangered", linewidth=1, label="Forecast, base features", alpha=0.8)
+    ax.plot(ts, results["tso_pred"][-n_show:],
+            color="seagreen", linewidth=1, label="Forecast, base + TSO forecasts", alpha=0.8)
 
     metrics = results["metrics"]
     ax.set_title(f"Forecast vs Actual — Last 2 Weeks of Test Period "
-                 f"(MAE: €{metrics['lgbm_mae']:.1f}/MWh, Direction: {metrics['direction_accuracy']:.0f}%)")
+                 f"(base model MAE over the test period: €{metrics['lgbm_mae']:.1f}/MWh)")
     ax.set_ylabel("DA Price (€/MWh)")
     ax.set_xlabel("Date")
     ax.legend()
@@ -111,7 +115,7 @@ def plot_forecast_vs_actual(results: dict) -> str:
     path = FIGURES_DIR / "forecast_vs_actual.png"
     plt.savefig(path, dpi=150, bbox_inches="tight")
     plt.close()
-    return str(path)
+    return f"outputs/figures/{path.name}"
 
 
 def plot_feature_importance(results: dict) -> str:
@@ -124,14 +128,14 @@ def plot_feature_importance(results: dict) -> str:
     ax.set_yticks(range(len(top10)))
     ax.set_yticklabels(top10.index)
     ax.invert_yaxis()
-    ax.set_xlabel("Feature Importance (split count)")
-    ax.set_title("Top 10 Features — LightGBM Model")
+    ax.set_xlabel("Share of total gain (%)")
+    ax.set_title("Top 10 Features — LightGBM, base features")
 
     plt.tight_layout()
     path = FIGURES_DIR / "feature_importance.png"
     plt.savefig(path, dpi=150, bbox_inches="tight")
     plt.close()
-    return str(path)
+    return f"outputs/figures/{path.name}"
 
 
 def plot_hourly_error_heatmap(results: dict) -> str:
@@ -177,7 +181,7 @@ def plot_hourly_error_heatmap(results: dict) -> str:
     path = FIGURES_DIR / "hourly_error_heatmap.png"
     plt.savefig(path, dpi=150, bbox_inches="tight")
     plt.close()
-    return str(path)
+    return f"outputs/figures/{path.name}"
 
 
 def plot_error_distribution(results: dict) -> str:
@@ -219,7 +223,7 @@ def plot_error_distribution(results: dict) -> str:
     path = FIGURES_DIR / "error_distribution.png"
     plt.savefig(path, dpi=150, bbox_inches="tight")
     plt.close()
-    return str(path)
+    return f"outputs/figures/{path.name}"
 
 
 def plot_temporal_stability(results: dict) -> str:
@@ -265,18 +269,16 @@ def plot_temporal_stability(results: dict) -> str:
     path = FIGURES_DIR / "temporal_stability.png"
     plt.savefig(path, dpi=150, bbox_inches="tight")
     plt.close()
-    return str(path)
+    return f"outputs/figures/{path.name}"
 
 
 def plot_shap_summary(results: dict) -> str | None:
     """
     Figure 7: SHAP summary plot — shows how each feature pushes predictions
-    up or down. A trader reads this as: "What drove my forecast today?"
+    up or down, for the final base model over the last seven days.
     """
-    # Get SHAP values from the lagged model (honest baseline)
-    lagged = results.get("results_lagged", results)
-    shap_values = lagged.get("shap_values")
-    shap_X = lagged.get("shap_X")
+    shap_values = results.get("shap_values")
+    shap_X = results.get("shap_X")
 
     if shap_values is None or shap_X is None:
         return None
@@ -297,6 +299,22 @@ def plot_shap_summary(results: dict) -> str | None:
         path = FIGURES_DIR / "shap_summary.png"
         plt.savefig(path, dpi=150, bbox_inches="tight")
         plt.close()
-        return str(path)
+        return f"outputs/figures/{path.name}"
     except Exception:
         return None
+
+
+def _legacy_view(model_result: dict) -> dict:
+    """Flatten one model's result into the arrays the plot functions use."""
+    test = model_result["test"]
+    return {
+        "timestamps": list(test.index),
+        "actuals": test["actual"].values,
+        "preds_lgbm": test["pred"].values,
+        "preds_lo": test["lo"].values,
+        "preds_hi": test["hi"].values,
+        "metrics": model_result["metrics"],
+        "feature_importance": model_result["importance"],
+        "shap_values": model_result["shap_values"],
+        "shap_X": model_result["shap_X"],
+    }
