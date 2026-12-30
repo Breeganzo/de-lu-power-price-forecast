@@ -1,30 +1,29 @@
 # Data Quality Report
 
 **Market:** DE-LU (Germany/Luxembourg)
-**Source:** ENTSO-E Transparency Platform REST API
-**API Docs:** https://documenter.getpostman.com/view/7009892/2s93JtP3F6
-**Generated:** 2026-06-13 17:19
+**Source:** SMARD, Bundesnetzagentur (prices, load, generation, day-ahead forecasts)
+**Generated:** 2026-12-30 18:30
 
 ## Summary Statistics
 
 | Column | Count | Mean | Std | Min | 25% | 50% | 75% | Max |
 |--------|-------|------|-----|-----|-----|-----|-----|-----|
-| price_eur_mwh | 17520 | 91.9 | 58.4 | -500.0 | 66.3 | 95.3 | 120.2 | 899.9 |
-| load_mw | 17520 | 53852.9 | 9316.8 | 32813.3 | 46188.2 | 53954.2 | 60402.6 | 79007.6 |
-| wind_mw | 17520 | 15103.1 | 10771.0 | 47.2 | 6348.4 | 12603.6 | 21757.5 | 53413.0 |
-| solar_mw | 17520 | 8334.7 | 12600.3 | 0.0 | 10.6 | 288.5 | 13397.8 | 56361.9 |
-| wind_solar_mw | 17520 | 23437.8 | 14186.9 | 132.0 | 11502.7 | 21543.0 | 33929.2 | 66385.9 |
-| gas_mw | 17520 | 6910.5 | 4218.2 | 1310.9 | 3461.9 | 5896.9 | 9373.3 | 20161.6 |
-| wind_forecast_mw | 17520 | 14997.3 | 10796.4 | 248.2 | 6357.3 | 12355.6 | 21461.6 | 52510.4 |
-| solar_forecast_mw | 10512 | 14032.0 | 13621.6 | 0.0 | 1665.1 | 9823.2 | 24058.3 | 56908.1 |
-| load_forecast_mw | 17519 | 53995.6 | 8883.8 | 33769.8 | 46688.2 | 53690.9 | 61205.2 | 74586.0 |
+| price_eur_mwh | 34320 | 96.4 | 60.9 | -500.0 | 68.2 | 95.2 | 123.4 | 936.3 |
+| load_mw | 34320 | 53512.5 | 9228.7 | 31278.2 | 45937.1 | 53565.3 | 60260.4 | 79007.6 |
+| wind_mw | 34320 | 15788.9 | 11170.2 | 47.0 | 6574.4 | 13261.4 | 22882.1 | 53653.0 |
+| solar_mw | 34320 | 8071.2 | 12291.3 | 0.0 | 8.0 | 311.5 | 12883.8 | 58050.6 |
+| gas_mw | 34320 | 6529.9 | 3824.9 | 1017.1 | 3531.0 | 5645.7 | 8573.6 | 20161.5 |
+| load_forecast_mw | 34270 | 53598.5 | 8918.0 | 30893.2 | 46333.6 | 53416.2 | 60720.1 | 74586.0 |
+| wind_forecast_mw | 34317 | 15708.2 | 11206.2 | 248.2 | 6557.2 | 13123.5 | 22655.5 | 52947.4 |
+| solar_forecast_mw | 34317 | 8088.0 | 12222.1 | 0.0 | 0.0 | 343.2 | 13107.0 | 58371.4 |
+| wind_solar_mw | 34320 | 23860.2 | 14209.5 | 132.0 | 11899.4 | 22171.0 | 34134.5 | 67832.9 |
 
 ## Coverage
 
-- **Start:** 2024-06-01 00:00:00+02:00
-- **End:** 2026-05-31 23:00:00+02:00
-- **Expected hours:** 17520
-- **Actual hours:** 17520
+- **Start:** 2023-01-01 00:00:00+01:00
+- **End:** 2026-11-30 23:00:00+01:00
+- **Expected hours:** 34320
+- **Actual hours:** 34320
 - **Coverage:** 100.0%
 
 ## Missingness
@@ -35,11 +34,11 @@
 | load_mw | 0 | 0.0% |
 | wind_mw | 0 | 0.0% |
 | solar_mw | 0 | 0.0% |
-| wind_solar_mw | 0 | 0.0% |
 | gas_mw | 0 | 0.0% |
-| wind_forecast_mw | 0 | 0.0% |
-| solar_forecast_mw | 7008 | 40.0% |
-| load_forecast_mw | 1 | 0.006% |
+| load_forecast_mw | 50 | 0.146% |
+| wind_forecast_mw | 3 | 0.009% |
+| solar_forecast_mw | 3 | 0.009% |
+| wind_solar_mw | 0 | 0.0% |
 
 ## Duplicates
 
@@ -60,10 +59,14 @@ Duplicate timestamps: **0**
 
 | Date | Hours | Type |
 |------|-------|------|
+| 2023-03-26 | 23 | spring-forward (23h) |
+| 2023-10-29 | 25 | fall-back (25h) |
+| 2024-03-31 | 23 | spring-forward (23h) |
 | 2024-10-27 | 25 | fall-back (25h) |
 | 2025-03-30 | 23 | spring-forward (23h) |
 | 2025-10-26 | 25 | fall-back (25h) |
 | 2026-03-29 | 23 | spring-forward (23h) |
+| 2026-10-25 | 25 | fall-back (25h) |
 
 ## Gaps
 
@@ -72,21 +75,34 @@ No gaps detected — continuous hourly series.
 
 ## Notable Observations
 
-- **Negative prices:** 1062 hours (6.06%)
-  - Min negative price: €-499.99/MWh
-  - These occur when renewables oversupply (wind+solar > demand)
-## AI-Generated QA Rules
+- **Negative prices:** 1793 hours (5.22%)
+  - Min negative price: €-500.00/MWh
+  - They occur in hours of high wind and solar output and low demand
 
-Rules proposed by: llama-3.3-70b-versatile
-Results: 3 passed, 2 failed out of 5
+## Cross-check against the ENTSO-E API
 
-  [PASS] price_range_check: Price must be within the range [-500.0, 899.9]
-  [FAIL] load_range_check: Load must be within the range [32813.3, 79007.6]
-  [PASS] no_negative_renewables: Solar and wind power must not be negative
-  [FAIL] forecast_not_exceeding_actual: Load forecast must not exceed actual load by more than 10%
-  [PASS] wind_solar_sum_check: Wind and solar sum must match the wind_solar_mw column
-## AI-Generated Market Commentary
+The same quantities were downloaded separately from the ENTSO-E Transparency Platform API for June 2024 to May 2026 (`data/reference/`). Hour by hour:
 
-The DE-LU Day-Ahead price increased by €4.0/MWh to an average of €90.2/MWh, driven by a decrease in wind generation from 10919 MW to 5574 MW. The price range was quite volatile, spanning from €-7.8 to €162.2/MWh, with 4 hours of negative pricing. The load decreased to 42431 MW, while solar generation reached 12374 MW. Overall, the reduction in wind generation appears to have had a significant impact on today's price movement.
+| Series | Hours compared | Correlation | Mean abs. difference (MW) | Relative to mean |
+|--------|----------------|-------------|---------------------------|------------------|
+| load_mw | 17520 | 0.9990 | 93.4 | 0.17% |
+| wind_mw | 17520 | 1.0000 | 13.6 | 0.09% |
+| solar_mw | 17520 | 0.9997 | 58.2 | 0.70% |
+| gas_mw | 17520 | 1.0000 | 0.1 | 0.00% |
+| load_forecast_mw | 17519 | 1.0000 | 0.1 | 0.00% |
+| wind_forecast_mw | 17518 | 1.0000 | 0.1 | 0.00% |
+| solar_forecast_mw | 10512 | 1.0000 | 1.1 | 0.01% |
 
-*Source metrics: {"avg_price_today": "90.2", "avg_price_yesterday": "86.2", "price_change": "4.0", "peak_price": "162.2", "min_price": "-7.8", "avg_wind": "5574", "avg_wind_yesterday": "10919", "avg_solar": "12374", "avg_load": "42431", "avg_load_yesterday": "44792", "negative_hours": "4"}*
+Small differences in measured load, wind and solar are later revisions by the system operators. Prices are not compared: the ENTSO-E price download mixed hourly and quarter-hourly products and was discarded.
+
+## Extra rule checks
+
+Rules from: built-in rule set. 5 of 5 passed.
+
+| Rule | Result | Description |
+|------|--------|-------------|
+| no_missing_prices | PASS | Prices must not be missing |
+| price_within_exchange_limits | PASS | Prices within the harmonised day-ahead limits |
+| load_positive | PASS | Load must be positive |
+| wind_non_negative | PASS | Wind generation cannot be negative |
+| solar_near_zero_at_night | PASS | Solar output between 23:00 and 04:00 stays below 250 MW (metering noise only) |

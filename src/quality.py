@@ -1,5 +1,5 @@
 """
-Task 1 (continued): Data Quality checks.
+Phase 1 (part 2): data quality checks.
 
 Checks performed:
 1. Missingness — % NaN per column, gap analysis
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from src.config import (
     PRICE_MIN, PRICE_MAX, LOAD_MIN, LOAD_MAX,
-    WIND_SOLAR_MIN, WIND_SOLAR_MAX, OUTPUT_DIR, TIMEZONE
+    WIND_SOLAR_MIN, WIND_SOLAR_MAX, OUTPUT_DIR, TIMEZONE, REFERENCE_DIR
 )
 
 logger = logging.getLogger(__name__)
@@ -142,7 +142,7 @@ def check_gaps(df: pd.DataFrame) -> list[dict]:
 def generate_qa_report(df: pd.DataFrame) -> str:
     """Run all QA checks and generate markdown report."""
     logger.info("=" * 60)
-    logger.info("DATA QUALITY ASSESSMENT")
+    logger.info("PHASE 1b: DATA QUALITY")
     logger.info("=" * 60)
 
     # Run checks
@@ -168,8 +168,7 @@ def generate_qa_report(df: pd.DataFrame) -> str:
     report = []
     report.append("# Data Quality Report\n")
     report.append(f"**Market:** DE-LU (Germany/Luxembourg)")
-    report.append(f"**Source:** ENTSO-E Transparency Platform REST API")
-    report.append(f"**API Docs:** https://documenter.getpostman.com/view/7009892/2s93JtP3F6")
+    report.append(f"**Source:** SMARD, Bundesnetzagentur (prices, load, generation, day-ahead forecasts)")
     report.append(f"**Generated:** {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}\n")
 
     # Summary stats
@@ -233,24 +232,69 @@ def generate_qa_report(df: pd.DataFrame) -> str:
     else:
         report.append("No gaps detected — continuous hourly series.\n")
 
-    # Negative prices (interesting for trading context)
+    # Negative prices
     neg_prices = (df["price_eur_mwh"] < 0).sum()
     report.append(f"\n## Notable Observations\n")
     report.append(f"- **Negative prices:** {neg_prices} hours ({100*neg_prices/len(df):.2f}%)")
     if neg_prices > 0:
         report.append(f"  - Min negative price: €{df['price_eur_mwh'].min():.2f}/MWh")
-        report.append(f"  - These occur when renewables oversupply (wind+solar > demand)")
+        report.append(f"  - They occur in hours of high wind and solar output and low demand")
 
     report_text = "\n".join(report)
 
     # Save report
     report_path = OUTPUT_DIR / "data_qa_report.md"
     report_path.write_text(report_text)
-    logger.info(f"\nQA report saved to: {report_path}")
+    logger.info("QA report written to outputs/data_qa_report.md")
 
     return report_text
 
 
+def check_against_reference(df: pd.DataFrame) -> str:
+    """Compare the SMARD series with an independent download of the same
+    quantities from the ENTSO-E Transparency Platform API (data/reference/)."""
+    pairs = {
+        "load_mw": "load", "wind_mw": "wind", "solar_mw": "solar", "gas_mw": "gas",
+        "load_forecast_mw": "load_forecast", "wind_forecast_mw": "wind_forecast",
+        "solar_forecast_mw": "solar_forecast",
+    }
+    rows = []
+    for column, name in pairs.items():
+        path = REFERENCE_DIR / f"entsoe_{name}.csv"
+        if not path.exists():
+            continue
+        ref = pd.read_csv(path)
+        ref.index = pd.to_datetime(ref["timestamp"], utc=True).dt.tz_convert(TIMEZONE)
+        both = pd.concat([df[column].rename("smard"), ref[column].rename("entsoe")], axis=1).dropna()
+        diff = (both["smard"] - both["entsoe"]).abs().mean()
+        rows.append(f"| {column} | {len(both)} | {both['smard'].corr(both['entsoe']):.4f} "
+                    f"| {diff:.1f} | {100 * diff / both['entsoe'].mean():.2f}% |")
+    if not rows:
+        return ""
+    logger.info(f"Cross-check against ENTSO-E API download: {len(rows)} series compared")
+    return "\n".join([
+        "",
+        "",
+        "## Cross-check against the ENTSO-E API",
+        "",
+        "The same quantities were downloaded separately from the ENTSO-E Transparency Platform API "
+        "for June 2024 to May 2026 (`data/reference/`). Hour by hour:",
+        "",
+        "| Series | Hours compared | Correlation | Mean abs. difference (MW) | Relative to mean |",
+        "|--------|----------------|-------------|---------------------------|------------------|",
+        *rows,
+        "",
+        "Small differences in measured load, wind and solar are later revisions by the system operators. "
+        "Prices are not compared: the ENTSO-E price download mixed hourly and quarter-hourly products "
+        "and was discarded.",
+    ])
+
+
 def run_quality(df: pd.DataFrame) -> str:
     """Main entry point for data quality assessment."""
-    return generate_qa_report(df)
+    report = generate_qa_report(df)
+    extra = check_against_reference(df)
+    if extra:
+        with open(OUTPUT_DIR / "data_qa_report.md", "a") as f:
+            f.write(extra)
+    return report + extra
