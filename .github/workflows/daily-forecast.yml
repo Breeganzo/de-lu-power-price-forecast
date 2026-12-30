@@ -1,0 +1,48 @@
+name: Daily forecast
+
+# Issues tomorrow's forecast before the day-ahead auction closes at 12:00
+# Berlin time, scores earlier forecasts, and updates the dashboard.
+on:
+  schedule:
+    - cron: "30 7 * * *"   # 07:30 UTC = 08:30 CET / 09:30 CEST = 13:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-forecast
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check the look-ahead rules
+        run: python -m pytest -q
+
+      - name: Issue and score the forecast
+        run: python -m src.live
+
+      - name: Commit the forecast
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/live docs/live.js
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit"
+          else
+            git commit -m "Daily forecast $(date -u +%Y-%m-%d)"
+            git push
+          fi

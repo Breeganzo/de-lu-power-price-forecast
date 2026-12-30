@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DE-LU day-ahead power price forecast</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f6f6f4; --surface-1: #ffffff; --border: #e4e4e0; --grid: #ececea;
+    --text-primary: #191919; --text-secondary: #666666; --text-muted: #8a8a86;
+    --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+    --band: rgba(37,125,224,.14); --actual: #191919; --hover: rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #7a7a7a;
+      --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+      --band: rgba(51,140,237,.20); --actual: #efefef; --hover: rgba(255,255,255,.05);
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #7a7a7a;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+    --band: rgba(51,140,237,.20); --actual: #efefef; --hover: rgba(255,255,255,.05);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body.viz-root {
+    background: var(--page); color: var(--text-primary);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 56px; }
+  header { display: flex; gap: 24px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+  h1 { font-size: 24px; line-height: 1.25; margin: 0 0 6px; font-weight: 650; letter-spacing: -.01em; }
+  h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  p { margin: 0; }
+  .sub { color: var(--text-secondary); max-width: 62ch; }
+  .note { color: var(--text-secondary); font-size: 12.5px; margin-bottom: 12px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+  .grid { display: grid; gap: 14px; margin-top: 14px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-top: 22px; }
+  .two { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+  .kpi .label { color: var(--text-secondary); font-size: 12.5px; }
+  .kpi .value { font-size: 28px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .kpi .value small { font-size: 14px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; letter-spacing: 0; }
+  .kpi .hint { color: var(--text-muted); font-size: 12px; }
+  .clock { min-width: 300px; }
+  .clock table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .clock td { padding: 2px 0; }
+  .clock td:last-child { text-align: right; font-weight: 600; }
+  .clock td:first-child { color: var(--text-secondary); }
+  .filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 26px 0 0; }
+  .filters .lbl { color: var(--text-secondary); margin-right: 2px; }
+  button.chip, .filters input {
+    font: inherit; color: var(--text-primary); background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 7px; padding: 5px 11px; cursor: pointer;
+  }
+  button.chip[aria-pressed="true"] { border-color: var(--text-primary); font-weight: 600; }
+  button.chip:focus-visible, .filters input:focus-visible, summary:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--text-secondary); font-size: 12.5px; margin: 6px 0 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key { width: 16px; height: 0; border-top: 2px solid; display: inline-block; }
+  .key.box { height: 10px; width: 12px; border: 0; border-radius: 2px; }
+  .chart { position: relative; width: 100%; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--text-secondary); font-size: 11px; font-family: inherit; }
+  svg .val { fill: var(--text-primary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .tip {
+    position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 4px 16px rgba(0,0,0,.12);
+    min-width: 170px; display: none; z-index: 5; font-variant-numeric: tabular-nums;
+  }
+  .tip .when { color: var(--text-secondary); margin-bottom: 4px; }
+  .tip .row { display: flex; justify-content: space-between; gap: 14px; align-items: center; }
+  .tip .row b { font-weight: 650; }
+  .tip .row span { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px; }
+  table.data { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  table.data th, table.data td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+  table.data th:first-child, table.data td:first-child { text-align: left; }
+  table.data th { color: var(--text-secondary); font-weight: 500; font-size: 12.5px; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--text-secondary); font-size: 12.5px; }
+  .scroll { max-height: 260px; overflow: auto; margin-top: 8px; }
+  footer { color: var(--text-muted); font-size: 12.5px; margin-top: 28px; }
+  footer a, .sub a { color: inherit; }
+  @media (max-width: 520px) { .two { grid-template-columns: 1fr; } .clock { min-width: 0; width: 100%; } }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <header>
+    <div>
+      <h1>DE-LU day-ahead power price forecast</h1>
+      <p class="sub" id="subtitle"></p>
+    </div>
+    <div class="card clock" aria-label="Market clock">
+      <h2>Market clock</h2>
+      <table>
+        <tr><td>Market time (Berlin)</td><td id="clk-berlin">-</td></tr>
+        <tr><td>India (IST)</td><td id="clk-ist">-</td></tr>
+        <tr><td>Next auction closes in</td><td id="clk-next">-</td></tr>
+        <tr><td>Auction close in IST</td><td id="clk-close-ist">-</td></tr>
+      </table>
+    </div>
+  </header>
+
+  <section class="card" id="live" style="margin-top:22px" hidden>
+    <h2 id="live-title">Live forecast</h2>
+    <p class="note" id="live-note"></p>
+    <div class="legend">
+      <span><i class="key" style="border-color:var(--series-1)"></i>Forecast</span>
+      <span><i class="key box" style="background:var(--band)"></i>90% interval</span>
+      <span id="live-actual-key" hidden><i class="key" style="border-color:var(--actual)"></i>Realised price</span>
+    </div>
+    <div class="chart" id="live-chart"></div>
+    <div class="note" id="live-record" style="margin:10px 0 0"></div>
+    <details>
+      <summary>Earlier live forecasts</summary>
+      <div class="scroll"><table class="data" id="live-table"></table></div>
+    </details>
+  </section>
+
+  <h2 style="margin:26px 0 0;font-size:17px">One year of out-of-sample forecasts</h2>
+  <section class="grid kpis" id="kpis" style="margin-top:10px"></section>
+
+  <div class="filters" role="group" aria-label="Period shown">
+    <span class="lbl">Show</span>
+    <button class="chip" data-days="7">7 days</button>
+    <button class="chip" data-days="30">30 days</button>
+    <button class="chip" data-days="90">90 days</button>
+    <button class="chip" data-days="0">Whole test period</button>
+    <span class="lbl" style="margin-left:10px">ending</span>
+    <input type="date" id="end-date" aria-label="Last day shown">
+  </div>
+
+  <section class="card" style="margin-top:12px">
+    <h2>Forecast against the realised price</h2>
+    <p class="note" id="main-note"></p>
+    <div class="legend">
+      <span><i class="key" style="border-color:var(--actual)"></i>Realised price</span>
+      <span><i class="key" style="border-color:var(--series-1)"></i>Forecast, base features</span>
+      <span><i class="key" style="border-color:var(--series-2)"></i>Forecast, base + TSO forecasts</span>
+      <span><i class="key box" style="background:var(--band)"></i><span id="band-label">90% interval, base model</span></span>
+    </div>
+    <div class="chart" id="main-chart"></div>
+    <details>
+      <summary>Show these values as a table</summary>
+      <div class="scroll"><table class="data" id="main-table"></table></div>
+    </details>
+  </section>
+
+  <section class="grid two">
+    <div class="card">
+      <h2>Mean absolute error by model</h2>
+      <p class="note">€/MWh over the selected period. Lower is better.</p>
+      <div class="chart" id="model-chart"></div>
+    </div>
+    <div class="card">
+      <h2>Error by hour of day</h2>
+      <p class="note">Mean absolute error in €/MWh over the selected period, by delivery hour (Berlin time).</p>
+      <div class="legend">
+        <span><i class="key" style="border-color:var(--series-3)"></i>Seasonal naive</span>
+        <span><i class="key" style="border-color:var(--series-1)"></i>Base features</span>
+        <span><i class="key" style="border-color:var(--series-2)"></i>Base + TSO forecasts</span>
+      </div>
+      <div class="chart" id="hour-chart"></div>
+    </div>
+  </section>
+
+  <section class="grid two">
+    <div class="card">
+      <h2>Error by month</h2>
+      <p class="note">Mean absolute error in €/MWh for each month of the whole test period.</p>
+      <div class="legend">
+        <span><i class="key" style="border-color:var(--series-3)"></i>Seasonal naive</span>
+        <span><i class="key" style="border-color:var(--series-1)"></i>Base features</span>
+        <span><i class="key" style="border-color:var(--series-2)"></i>Base + TSO forecasts</span>
+      </div>
+      <div class="chart" id="month-chart"></div>
+    </div>
+    <div class="card">
+      <h2>What the base model relies on</h2>
+      <p class="note">Share of the model's total loss reduction (gain) per feature, top ten.</p>
+      <div class="chart" id="imp-chart"></div>
+    </div>
+  </section>
+
+  <section class="grid two">
+    <div class="card">
+      <h2>Accuracy at product level</h2>
+      <p class="note">Mean absolute error in €/MWh of daily and weekly averages, whole test period. Peak is Monday to Friday, 08:00 to 20:00.</p>
+      <table class="data" id="product-table"></table>
+    </div>
+    <div class="card">
+      <h2>Choosing hours with the forecast</h2>
+      <p class="note" id="capture-note"></p>
+      <table class="data" id="capture-table"></table>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:14px">
+    <h2>How this market works</h2>
+    <p class="note">DE-LU is one bidding zone covering Germany and Luxembourg. All times in this project are Berlin time (CET in winter, CEST in summer).</p>
+    <table class="data">
+      <tr><th>Step</th><th>Berlin time</th><th>India, winter (CET)</th><th>India, summer (CEST)</th></tr>
+      <tr><td>Day-ahead auction closes, every day of the year</td><td>12:00</td><td>16:30 IST</td><td>15:30 IST</td></tr>
+      <tr><td>Prices for all of tomorrow published</td><td>about 12:45 to 13:00</td><td>about 17:15 to 17:30 IST</td><td>about 16:15 to 16:30 IST</td></tr>
+      <tr><td>Delivery day covered by the auction</td><td>00:00 to 24:00 next day</td><td>04:30 to 04:30 IST</td><td>03:30 to 03:30 IST</td></tr>
+      <tr><td>Intraday trading for the same hours</td><td colspan="3" style="text-align:left">Continuous, around the clock, until shortly before each delivery period</td></tr>
+    </table>
+  </section>
+
+  <footer id="footer"></footer>
+</main>
+
+<script src="data.js"></script>
+<script src="live.js"></script>
+<script>
+(function () {
+  "use strict";
+  var D = window.DASHBOARD_DATA;
+  if (!D) { document.querySelector("main").textContent = "data.js not found. Run python3 main.py first."; return; }
+  var H = D.hourly, M = D.meta, NS = "http://www.w3.org/2000/svg";
+  var COLORS = { actual: "var(--actual)", base: "var(--series-1)", tso: "var(--series-2)", naive: "var(--series-3)" };
+  var NAMES = { actual: "Realised", base: "Base features", tso: "Base + TSO forecasts", naive: "Seasonal naive", ridge: "Ridge regression" };
+
+  // ---------- helpers ----------
+  function el(tag, attrs, parent, text) {
+    var n = document.createElementNS(NS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function h(tag, parent, text, cls) {
+    var n = document.createElement(tag);
+    if (text !== undefined) n.textContent = text;
+    if (cls) n.className = cls;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function fmt(v, d) { return v == null ? "-" : v.toFixed(d === undefined ? 1 : d); }
+  function mean(a) { var s = 0, n = 0; for (var i = 0; i < a.length; i++) if (a[i] != null) { s += a[i]; n++; } return n ? s / n : null; }
+  var berlinFmt = new Intl.DateTimeFormat("en-GB", { timeZone: M.timezone, weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  var berlinDay = new Intl.DateTimeFormat("en-CA", { timeZone: M.timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+  var berlinShort = new Intl.DateTimeFormat("en-GB", { timeZone: M.timezone, day: "2-digit", month: "short" });
+  function ticks(lo, hi, n) {
+    var span = hi - lo || 1, step = Math.pow(10, Math.floor(Math.log10(span / n)));
+    var err = span / n / step;
+    step *= err >= 7.5 ? 10 : err >= 3.5 ? 5 : err >= 1.5 ? 2 : 1;
+    var out = [];
+    for (var v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6);
+    return out;
+  }
+
+  // ---------- generic line chart with crosshair ----------
+  // series: [{key, values, color, width}], band: {lo, hi}, labels: x labels, tipLabel(i)
+  function lineChart(host, o) {
+    host.textContent = "";
+    var W = o.width || 1100, Ht = o.height || 340, m = { l: 46, r: 14, t: 10, b: 26 };
+    var n = o.labels.length, all = [];
+    o.series.forEach(function (s) { s.values.forEach(function (v) { if (v != null) all.push(v); }); });
+    if (o.band) { o.band.lo.forEach(function (v) { if (v != null) all.push(v); }); o.band.hi.forEach(function (v) { if (v != null) all.push(v); }); }
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+    if (o.zero) lo = Math.min(lo, 0);
+    var pad = (hi - lo) * 0.06 || 1; hi += pad; if (!o.zero || lo < 0) lo -= pad;
+    var x = function (i) { return m.l + (n === 1 ? 0.5 : i / (n - 1)) * (W - m.l - m.r); };
+    var y = function (v) { return m.t + (1 - (v - lo) / (hi - lo)) * (Ht - m.t - m.b); };
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + Ht, role: "img", "aria-label": o.aria }, host);
+
+    ticks(lo, hi, 5).forEach(function (t) {
+      el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--text-muted)" : "var(--grid)", "stroke-width": 1 }, svg);
+      el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg, String(t));
+    });
+    var every = Math.max(1, Math.round(n / (o.xTicks || 8)));
+    for (var i = 0; i < n; i += every) {
+      if (o.xLabel(i) === null) continue;
+      el("text", { x: x(i), y: Ht - 6, "text-anchor": i === 0 ? "start" : "middle" }, svg, o.xLabel(i));
+    }
+    if (o.band) {
+      var d = "", back = "";
+      for (i = 0; i < n; i++) {
+        if (o.band.lo[i] == null) continue;
+        d += (d ? "L" : "M") + x(i).toFixed(1) + "," + y(o.band.hi[i]).toFixed(1);
+        back = "L" + x(i).toFixed(1) + "," + y(o.band.lo[i]).toFixed(1) + back;
+      }
+      el("path", { d: d + back + "Z", fill: "var(--band)" }, svg);
+    }
+    o.series.forEach(function (s) {
+      var d = "", pen = false;
+      for (var i = 0; i < n; i++) {
+        var v = s.values[i];
+        if (v == null) { pen = false; continue; }
+        d += (pen ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1); pen = true;
+      }
+      el("path", { d: d, fill: "none", stroke: s.color, "stroke-width": s.width || 2, "stroke-linejoin": "round" }, svg);
+    });
+
+    // hover layer
+    var hair = el("line", { y1: m.t, y2: Ht - m.b, stroke: "var(--text-muted)", "stroke-width": 1, visibility: "hidden" }, svg);
+    var dots = o.series.map(function (s) { return el("circle", { r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg); });
+    var tip = h("div", host, undefined, "tip");
+    var hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: Ht - m.t - m.b, fill: "transparent", tabindex: 0, "aria-label": o.aria + ". Use arrow keys to read values." }, svg);
+    var cur = n - 1;
+    function show(i) {
+      cur = Math.max(0, Math.min(n - 1, i));
+      hair.setAttribute("x1", x(cur)); hair.setAttribute("x2", x(cur)); hair.setAttribute("visibility", "visible");
+      tip.textContent = "";
+      h("div", tip, o.tipLabel(cur), "when");
+      o.series.forEach(function (s, k) {
+        var v = s.values[cur];
+        dots[k].setAttribute("visibility", v == null ? "hidden" : "visible");
+        if (v != null) { dots[k].setAttribute("cx", x(cur)); dots[k].setAttribute("cy", y(v)); }
+        var row = h("div", tip, undefined, "row"), name = h("span", row);
+        var key = h("i", name, undefined, "key"); key.style.borderColor = s.color;
+        name.appendChild(document.createTextNode(s.name));
+        h("b", row, fmt(v));
+      });
+      if (o.band && o.band.lo[cur] != null) {
+        var row = h("div", tip, undefined, "row");
+        h("span", row, "Interval");
+        h("b", row, fmt(o.band.lo[cur]) + " to " + fmt(o.band.hi[cur]));
+      }
+      tip.style.display = "block";
+      var box = host.getBoundingClientRect(), px = x(cur) / W * box.width;
+      tip.style.left = (px > box.width / 2 ? px - tip.offsetWidth - 14 : px + 14) + "px";
+      tip.style.top = "8px";
+    }
+    function hide() { hair.setAttribute("visibility", "hidden"); dots.forEach(function (c) { c.setAttribute("visibility", "hidden"); }); tip.style.display = "none"; }
+    hit.addEventListener("pointermove", function (e) {
+      var box = svg.getBoundingClientRect(), px = (e.clientX - box.left) / box.width * W;
+      show(Math.round((px - m.l) / (W - m.l - m.r) * (n - 1)));
+    });
+    hit.addEventListener("pointerleave", hide);
+    hit.addEventListener("focus", function () { show(cur); });
+    hit.addEventListener("blur", hide);
+    hit.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowLeft") { show(cur - 1); e.preventDefault(); }
+      if (e.key === "ArrowRight") { show(cur + 1); e.preventDefault(); }
+    });
+  }
+
+  // ---------- horizontal bar chart, one hue, value labels ----------
+  function barChart(host, rows, o) {
+    host.textContent = "";
+    var W = 520, rowH = 30, labelW = o.labelW || 190, m = { t: 4, b: 4, r: 52 };
+    var Ht = m.t + m.b + rows.length * rowH, max = Math.max.apply(null, rows.map(function (r) { return r.value; }));
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + Ht, role: "img", "aria-label": o.aria }, host);
+    var tip = h("div", host, undefined, "tip");
+    rows.forEach(function (r, i) {
+      var y0 = m.t + i * rowH, w = Math.max(2, r.value / max * (W - labelW - m.r));
+      el("text", { x: labelW - 10, y: y0 + rowH / 2 + 4, "text-anchor": "end" }, svg, r.label);
+      var bar = el("path", { d: "M" + labelW + "," + (y0 + 5) + "h" + (w - 4) + "a4,4 0 0 1 4,4v" + (rowH - 18) + "a4,4 0 0 1 -4,4h-" + (w - 4) + "z", fill: r.color || "var(--series-1)" }, svg);
+      el("text", { x: labelW + w + 6, y: y0 + rowH / 2 + 4, "class": "val" }, svg, fmt(r.value, o.digits) + (o.unit || ""));
+      var zone = el("rect", { x: 0, y: y0, width: W, height: rowH, fill: "transparent", tabindex: 0, "aria-label": r.label + ": " + fmt(r.value, o.digits) + (o.unit || "") }, svg);
+      function on() {
+        zone.setAttribute("fill", "var(--hover)"); tip.textContent = "";
+        h("div", tip, r.label, "when");
+        var row = h("div", tip, undefined, "row"); h("span", row, o.measure); h("b", row, fmt(r.value, o.digits === undefined ? 2 : o.digits + 1) + (o.unit || ""));
+        if (r.extra) { row = h("div", tip, undefined, "row"); h("span", row, r.extra[0]); h("b", row, r.extra[1]); }
+        tip.style.display = "block"; tip.style.right = "8px"; tip.style.top = Math.max(0, (y0 / Ht) * host.getBoundingClientRect().height - 8) + "px";
+      }
+      function off() { zone.setAttribute("fill", "transparent"); tip.style.display = "none"; }
+      zone.addEventListener("pointerenter", on); zone.addEventListener("pointerleave", off);
+      zone.addEventListener("focus", on); zone.addEventListener("blur", off);
+    });
+  }
+
+  // ---------- header, KPIs, static tables ----------
+  document.getElementById("subtitle").textContent =
+    "Hourly day-ahead electricity prices for Germany and Luxembourg, forecast before the auction closes. " +
+    "Data " + M.data_start + " to " + M.data_end + " (" + M.hours_total.toLocaleString("en") + " hours). " +
+    "Every forecast shown is out of sample: " + M.test_days + " delivery days from " + M.test_start + " to " + M.test_end + ".";
+  document.getElementById("band-label").textContent = M.coverage_target + "% interval, base model";
+
+  var mb = D.metrics.base, mt = D.metrics.tso, models = {};
+  D.models.forEach(function (m) { models[m.key] = m; });
+  var cap = D.capture;
+  [
+    ["Forecast error, base model", fmt(models.base.mae, 2), "€/MWh", "Mean absolute error, features known before the auction"],
+    ["Against the naive baseline", "-" + fmt(mb.improvement_pct), "%", "Naive error: " + fmt(models.naive.mae, 2) + " €/MWh (same hour last week)"],
+    ["With TSO forecasts added", fmt(models.tso.mae, 2), "€/MWh", "-" + fmt(mt.improvement_pct) + "% against naive"],
+    ["Interval coverage", fmt(mb.pi_coverage), "%", "Target " + M.coverage_target + "%. Average width " + fmt(mb.pi_avg_width) + " €/MWh"],
+    ["Hour-selection value captured", fmt(cap["LightGBM, base features"].capture_pct), "%", "Of the perfect-foresight daily spread, base model"]
+  ].forEach(function (k) {
+    var c = h("div", document.getElementById("kpis"), undefined, "card kpi");
+    h("div", c, k[0], "label");
+    var v = h("div", c, k[1], "value"); h("small", v, k[2]);
+    h("div", c, k[3], "hint");
+  });
+
+  var pt = document.getElementById("product-table"), tr = h("tr", pt);
+  ["Model", "Day base", "Day peak", "Day off-peak", "Week base"].forEach(function (t) { h("th", tr, t); });
+  Object.keys(D.products).forEach(function (name) {
+    var e = D.products[name], r = h("tr", pt);
+    h("td", r, name); [e.base_mae, e.peak_mae, e.offpeak_mae, e.week_base_mae].forEach(function (v) { h("td", r, fmt(v, 2)); });
+  });
+  var ct = document.getElementById("capture-table"); tr = h("tr", ct);
+  ["Hours chosen with", "Realised spread (€/MWh)", "Share of perfect foresight"].forEach(function (t) { h("th", tr, t); });
+  Object.keys(cap).forEach(function (name) {
+    var r = h("tr", ct); h("td", r, name); h("td", r, fmt(cap[name].realised, 2)); h("td", r, fmt(cap[name].capture_pct) + "%");
+  });
+  document.getElementById("capture-note").textContent =
+    "Each day, buy the " + M.spread_hours + " hours the forecast ranks cheapest and sell the " + M.spread_hours +
+    " it ranks dearest. Perfect foresight earns " + fmt(cap["Seasonal naive"].perfect, 2) + " €/MWh on average. No storage losses, price taker.";
+  document.getElementById("footer").textContent =
+    "Data: Bundesnetzagentur | SMARD.de, CC BY 4.0. Since 1 October 2025 the auction clears in 15-minute steps; the target here is the hourly average. " +
+    "No forward prices are used and no trading profit is claimed.";
+
+  barChart(document.getElementById("imp-chart"), D.importance.map(function (r) { return { label: r.feature, value: r.share }; }),
+    { aria: "Feature importance of the base model", unit: "%", digits: 1, measure: "Gain share", labelW: 200 });
+
+  var months = D.by_month.months;
+  lineChart(document.getElementById("month-chart"), {
+    width: 560, height: 250, zero: true, aria: "Mean absolute error by month", labels: months, xTicks: 6,
+    xLabel: function (i) { return months[i].slice(2); }, tipLabel: function (i) { return months[i]; },
+    series: ["naive", "base", "tso"].map(function (k) { return { key: k, name: NAMES[k], values: D.by_month[k], color: COLORS[k] }; })
+  });
+
+  // ---------- period-scoped views ----------
+  var dayOf = H.t.map(function (t) { return berlinDay.format(new Date(t * 1000)); });
+  var hourOf = H.t.map(function (t) { return +new Intl.DateTimeFormat("en-GB", { timeZone: M.timezone, hour: "2-digit", hour12: false }).format(new Date(t * 1000)) % 24; });
+  var state = { days: 14, end: M.test_end };
+  var endInput = document.getElementById("end-date");
+  endInput.min = M.test_start; endInput.max = M.test_end; endInput.value = M.test_end;
+
+  function slice() {
+    var endIdx = dayOf.lastIndexOf(state.end);
+    if (endIdx < 0) endIdx = H.t.length - 1;
+    var startIdx = 0;
+    if (state.days) {
+      var first = new Date(state.end + "T12:00:00Z"); first.setUTCDate(first.getUTCDate() - state.days + 1);
+      var firstDay = first.toISOString().slice(0, 10);
+      startIdx = dayOf.findIndex(function (d) { return d >= firstDay; });
+      if (startIdx < 0) startIdx = 0;
+    }
+    return [startIdx, endIdx + 1];
+  }
+
+  function render() {
+    var s = slice(), a = s[0], b = s[1], idx = [];
+    for (var i = a; i < b; i++) idx.push(i);
+    var pick = function (key) { return idx.map(function (i) { return H[key][i]; }); };
+    var daily = idx.length > 24 * 45, labels, series, band, tipLabel, xLabel;
+
+    if (daily) {
+      var groups = {}, order = [];
+      idx.forEach(function (i) { if (!groups[dayOf[i]]) { groups[dayOf[i]] = []; order.push(dayOf[i]); } groups[dayOf[i]].push(i); });
+      var agg = function (key) { return order.map(function (d) { return mean(groups[d].map(function (i) { return H[key][i]; })); }); };
+      labels = order; band = null;
+      series = ["actual", "base", "tso"].map(function (k) { return { key: k, name: NAMES[k], values: agg(k), color: COLORS[k], width: k === "actual" ? 2 : 1.6 }; });
+      tipLabel = function (i) { return order[i] + ", daily average"; };
+      xLabel = function (i) { return berlinShort.format(new Date(order[i] + "T12:00:00Z")); };
+      document.getElementById("main-note").textContent = "Daily averages in €/MWh. Pick 30 days or fewer to see hourly values and the prediction interval.";
+    } else {
+      labels = idx;
+      series = ["actual", "base", "tso"].map(function (k) { return { key: k, name: NAMES[k], values: pick(k), color: COLORS[k], width: k === "actual" ? 2 : 1.6 }; });
+      band = { lo: pick("lo"), hi: pick("hi") };
+      tipLabel = function (i) { return berlinFmt.format(new Date(H.t[idx[i]] * 1000)) + " Berlin"; };
+      xLabel = function (i) { return hourOf[idx[i]] === 0 || i === 0 ? berlinShort.format(new Date(H.t[idx[i]] * 1000)) : null; };
+      document.getElementById("main-note").textContent = "Hourly values in €/MWh, Berlin time. Hover or use the arrow keys to read a single hour.";
+    }
+    var firstMid = [];
+    if (!daily) idx.forEach(function (i, k) { if (hourOf[i] === 0) firstMid.push(k); });
+    lineChart(document.getElementById("main-chart"), {
+      aria: "Forecast and realised day-ahead price", labels: labels, series: series, band: band, tipLabel: tipLabel,
+      xTicks: daily ? 8 : labels.length,
+      xLabel: daily ? xLabel : function (i) {
+        var step = Math.max(1, Math.ceil(firstMid.length / 10)), pos = firstMid.indexOf(i);
+        return pos >= 0 && pos % step === 0 ? xLabel(i) : null;
+      }
+    });
+
+    // table view of the same slice
+    var tb = document.getElementById("main-table"); tb.textContent = "";
+    var hr = h("tr", tb);
+    (daily ? ["Day", "Realised", "Base", "Base + TSO"] : ["Hour (Berlin)", "Realised", "Base", "Lower", "Upper", "Base + TSO"]).forEach(function (t) { h("th", hr, t); });
+    labels.forEach(function (_, i) {
+      var r = h("tr", tb);
+      h("td", r, daily ? labels[i] : berlinFmt.format(new Date(H.t[idx[i]] * 1000)));
+      h("td", r, fmt(series[0].values[i])); h("td", r, fmt(series[1].values[i]));
+      if (!daily) { h("td", r, fmt(band.lo[i])); h("td", r, fmt(band.hi[i])); }
+      h("td", r, fmt(series[2].values[i]));
+    });
+
+    // model errors over the slice
+    var act = pick("actual"), err = function (key) { var p = pick(key); return mean(p.map(function (v, i) { return v == null || act[i] == null ? null : Math.abs(v - act[i]); })); };
+    var rows = [
+      { label: NAMES.naive, value: err("naive"), color: "var(--series-3)" },
+      { label: NAMES.base, value: err("base"), color: "var(--series-1)" },
+      { label: NAMES.tso, value: err("tso"), color: "var(--series-2)" }
+    ];
+    if (!state.days) rows.splice(1, 0, { label: NAMES.ridge, value: models.ridge.mae, color: "var(--text-muted)" });
+    rows.forEach(function (r) { r.extra = ["Against naive", (100 * (r.value / rows[0].value - 1)).toFixed(1) + "%"]; });
+    barChart(document.getElementById("model-chart"), rows, { aria: "Mean absolute error by model", unit: "", digits: 2, measure: "MAE, €/MWh", labelW: 190 });
+
+    // error by hour over the slice
+    var byHour = function (key) {
+      var sums = new Array(24).fill(0), counts = new Array(24).fill(0);
+      idx.forEach(function (i) { var v = H[key][i]; if (v != null) { sums[hourOf[i]] += Math.abs(v - H.actual[i]); counts[hourOf[i]]++; } });
+      return sums.map(function (s, k) { return counts[k] ? s / counts[k] : null; });
+    };
+    lineChart(document.getElementById("hour-chart"), {
+      width: 560, height: 250, zero: true, aria: "Mean absolute error by hour of day", labels: new Array(24).fill(0), xTicks: 8,
+      xLabel: function (i) { return (i < 10 ? "0" : "") + i + ":00"; }, tipLabel: function (i) { return (i < 10 ? "0" : "") + i + ":00 to " + (i < 9 ? "0" : "") + (i + 1) + ":00"; },
+      series: ["naive", "base", "tso"].map(function (k) { return { key: k, name: NAMES[k], values: byHour(k), color: COLORS[k] }; })
+    });
+
+    document.querySelectorAll("button.chip").forEach(function (bn) { bn.setAttribute("aria-pressed", String(+bn.dataset.days === state.days)); });
+  }
+  document.querySelectorAll("button.chip").forEach(function (bn) {
+    bn.addEventListener("click", function () { state.days = +bn.dataset.days; render(); });
+  });
+  endInput.addEventListener("change", function () { if (endInput.value) { state.end = endInput.value; render(); } });
+  state.days = 7;
+  render();
+
+  // ---------- live forecast ----------
+  var L = window.LIVE_DATA;
+  if (L && L.days && L.days.length) {
+    var liveDays = L.days, last = liveDays[liveDays.length - 1];
+    document.getElementById("live").hidden = false;
+    document.getElementById("live-title").textContent = "Live forecast for delivery day " + last.day;
+    var issued = new Date(last.issued_at_utc);
+    var issuedText = new Intl.DateTimeFormat("en-GB", { timeZone: M.timezone, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(issued) + " Berlin, " +
+      new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).format(issued) + " IST";
+    document.getElementById("live-note").textContent = "Issued " + issuedText + ", " +
+      (last.before_gate_closure ? "before the auction closed." : "after the auction for this day had closed, so it is shown for illustration and not counted in the track record.") +
+      " Inputs used: " + last.features_used + " of 26 base features (the rest were not yet published). Updated every morning by a scheduled job.";
+    var hasActual = last.actual.some(function (v) { return v != null; });
+    document.getElementById("live-actual-key").hidden = !hasActual;
+    var liveSeries = [{ key: "base", name: "Forecast", values: last.forecast, color: COLORS.base }];
+    if (hasActual) liveSeries.unshift({ key: "actual", name: "Realised", values: last.actual, color: COLORS.actual });
+    lineChart(document.getElementById("live-chart"), {
+      height: 280, aria: "Live forecast for " + last.day, labels: last.t, series: liveSeries,
+      band: { lo: last.lower, hi: last.upper }, xTicks: 12,
+      xLabel: function (i) { return i % 2 === 0 ? (hourOf24(last.t[i])) : null; },
+      tipLabel: function (i) { return berlinFmt.format(new Date(last.t[i] * 1000)) + " Berlin"; }
+    });
+    var rec = L.record;
+    document.getElementById("live-record").textContent = rec.days
+      ? "Track record, forecasts issued before the auction closed: " + rec.days + " days, mean absolute error " + fmt(rec.mae, 2) +
+        " €/MWh against " + fmt(rec.naive_mae, 2) + " for the naive baseline, interval coverage " + fmt(rec.coverage) + "%."
+      : "Track record: no forecast issued before an auction close has been scored yet. The first scheduled run starts it.";
+    var lt = document.getElementById("live-table"), lh = h("tr", lt);
+    ["Delivery day", "Issued (UTC)", "Before auction close", "MAE", "Naive MAE"].forEach(function (t) { h("th", lh, t); });
+    liveDays.slice().reverse().forEach(function (d) {
+      var r = h("tr", lt);
+      h("td", r, d.day); h("td", r, d.issued_at_utc.replace("T", " ").replace("Z", ""));
+      h("td", r, d.before_gate_closure ? "yes" : "no"); h("td", r, d.scored ? fmt(d.mae, 2) : "pending"); h("td", r, d.scored ? fmt(d.naive_mae, 2) : "pending");
+    });
+  }
+  function hourOf24(t) {
+    return new Intl.DateTimeFormat("en-GB", { timeZone: M.timezone, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(t * 1000));
+  }
+
+  // ---------- market clock ----------
+  function clock() {
+    var now = new Date();
+    var f = function (tz) { return new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(now); };
+    document.getElementById("clk-berlin").textContent = f(M.timezone);
+    document.getElementById("clk-ist").textContent = f("Asia/Kolkata");
+    var p = new Intl.DateTimeFormat("en-GB", { timeZone: M.timezone, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).formatToParts(now);
+    var get = function (t) { return +p.filter(function (x) { return x.type === t; })[0].value; };
+    var left = ((12 * 3600 - ((get("hour") % 24) * 3600 + get("minute") * 60 + get("second"))) % 86400 + 86400) % 86400;
+    document.getElementById("clk-next").textContent = Math.floor(left / 3600) + " h " + String(Math.floor(left % 3600 / 60)).padStart(2, "0") + " min";
+    var close = new Date(now.getTime() + left * 1000);
+    document.getElementById("clk-close-ist").textContent = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(close) + " IST";
+  }
+  clock(); setInterval(clock, 1000);
+})();
+</script>
+</body>
+</html>
