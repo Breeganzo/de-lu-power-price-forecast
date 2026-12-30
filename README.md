@@ -2,7 +2,7 @@
 
 Hourly day-ahead electricity prices for the DE-LU bidding zone, forecast with only the information that exists before the auction closes, and validated over a full year of out-of-sample delivery days.
 
-- **Dashboard:** https://breeganzo.github.io/de-forecast-entsoe/ (source in [`docs/`](docs/index.html))
+- **Dashboard:** https://breeganzo.github.io/de-lu-power-price-forecast/ (source in [`docs/`](docs/index.html))
 - **Report:** [`docs/report.pdf`](docs/report.pdf), source in [`docs/report.md`](docs/report.md)
 - **Detailed results:** [`outputs/model_results.md`](outputs/model_results.md) and [`outputs/data_qa_report.md`](outputs/data_qa_report.md)
 
@@ -208,8 +208,8 @@ The first version of this project took prices from the ENTSO-E API. For DE-LU th
 ## Run it
 
 ```bash
-git clone https://github.com/Breeganzo/de-forecast-entsoe.git
-cd de-forecast-entsoe
+git clone https://github.com/Breeganzo/de-lu-power-price-forecast.git
+cd de-lu-power-price-forecast
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
