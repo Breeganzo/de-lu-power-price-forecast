@@ -1,4 +1,4 @@
-# Day-ahead power price forecasting for Germany and Luxembourg
+# Energy market analysis: day-ahead power price forecasting for Germany and Luxembourg
 
 Hourly day-ahead electricity prices for the DE-LU bidding zone, forecast with only the information that exists before the auction closes, and validated over a full year of out-of-sample delivery days.
 
@@ -274,6 +274,11 @@ The live run uses only inputs that are already published. SMARD posts measured w
 ## Dashboard
 
 `docs/index.html` is a static page that reads `docs/data.js` (rewritten by `main.py`) and `docs/live.js` (rewritten by the daily run). It shows the live forecast for tomorrow and its track record, the year of out-of-sample forecasts against realised prices with their interval, errors by model, hour and month, feature importance, product-level accuracy, and a market clock with Berlin and India time.
+
+Two sections answer the questions a reader asks first:
+
+- **How the test was run** shows the timeline: the first training window (9 January 2023 to 2 November 2025, 1,029 days), the 28 days that start up the interval calibration, and the 365 test days. The training window grows by one day at every step.
+- **Daily record** lists every delivery day in the selected period with the realised and forecast average price, the error of that average and its sign, the hourly error against the naive benchmark, the share of hours where the direction of the price move was called correctly, and the share of hours inside the 90% interval.
 
 ## Project structure
 
