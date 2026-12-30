@@ -65,6 +65,46 @@ The work is organised in three phases, run in order by `python3 main.py`.
 | **2. Forecast** | Build features that respect the auction deadline, refit the models for each delivery day, calibrate prediction intervals | `src/features.py`, `src/forecast.py` | `outputs/forecasts.csv`, `outputs/model_results.md` |
 | **3. Products** | Roll hourly forecasts up into base and peak products, and measure how well the forecast picks cheap and dear hours | `src/curve_view.py`, `src/figures.py`, `src/dashboard.py` | `outputs/figures/`, `docs/data.js` |
 
+### Periods at a glance
+
+| Period | From | To | Length | Used for |
+|--------|------|----|--------|----------|
+| Warm-up | 1 Jan 2023 | 8 Jan 2023 | 8 days | Only fills the lagged inputs |
+| First training window | 9 Jan 2023 | 2 Nov 2025 | 1,029 days | Fitting the first model |
+| Calibration start-up | 3 Nov 2025 | 30 Nov 2025 | 28 days | First errors for the prediction interval |
+| Test | 1 Dec 2025 | 30 Nov 2026 | 365 days | Every reported result |
+| Live | 1 Dec 2026 | today | grows daily | Forecasts issued before each auction |
+
+See it on the dashboard: [how the test was run](https://breeganzo.github.io/de-lu-power-price-forecast/#method) · [daily record](https://breeganzo.github.io/de-lu-power-price-forecast/#daily-record) · [live forecast](https://breeganzo.github.io/de-lu-power-price-forecast/#live)
+
+<details>
+<summary><b>How does the training window move?</b></summary>
+
+The window expands. To forecast delivery day D, the models are fitted on every day from 9 January 2023 up to D-1, then asked for the 24 hours of D. For the next day the window is one day longer and the models are fitted again from scratch. Across the test period that is 365 separate fits, with the training set growing from 1,057 days for the first test day to 1,421 for the last. No day is ever part of its own training data.
+
+</details>
+
+<details>
+<summary><b>Is new data added and the model retrained automatically?</b></summary>
+
+Yes, every day, not once a month. The scheduled workflow downloads everything SMARD has published since the study period, adds it to the training data, fits the models again and forecasts tomorrow. So on 15 January 2027 the model has been trained on data up to 14 January 2027. Nothing is carried over from the previous day's fit.
+
+The numbers in the Results section are different: they describe the fixed test year and only change when `python3 main.py` is run again with a later `END_DATE` in `src/config.py`.
+
+</details>
+
+<details>
+<summary><b>What runs in the pipeline on GitHub?</b></summary>
+
+One workflow, `.github/workflows/daily-forecast.yml`, every day at 07:30 UTC:
+
+1. Install the dependencies.
+2. Run the look-ahead tests. If a feature reads data from after the auction close, the run stops here.
+3. Download new data, refit, forecast tomorrow, score earlier forecasts.
+4. Commit `data/live/` and `docs/live.js`, which redeploys the dashboard.
+
+</details>
+
 ### High-level view
 
 ```mermaid
