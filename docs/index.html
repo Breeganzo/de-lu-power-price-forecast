@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DE-LU day-ahead power price forecast</title>
+<title>Energy market analysis: DE-LU day-ahead power price forecast</title>
 <style>
   .viz-root {
     color-scheme: light;
@@ -86,6 +86,14 @@
   details { margin-top: 10px; }
   summary { cursor: pointer; color: var(--text-secondary); font-size: 12.5px; }
   .scroll { max-height: 260px; overflow: auto; margin-top: 8px; }
+  .eyebrow { color: var(--text-secondary); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 2px; }
+  .tl { display: flex; gap: 2px; height: 22px; margin: 12px 0 6px; }
+  .tl div { border-radius: 4px; min-width: 6px; }
+  .tl .tr { background: var(--text-muted); opacity: .55; } .tl .ca { background: var(--series-3); } .tl .te { background: var(--series-1); }
+  .steps { margin: 10px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 13px; }
+  .steps li { margin: 3px 0; } .steps b { color: var(--text-primary); font-weight: 600; }
+  .scroll.tall { max-height: 340px; }
+  table.data thead th { position: sticky; top: 0; background: var(--surface-1); }
   footer { color: var(--text-muted); font-size: 12.5px; margin-top: 28px; }
   footer a, .sub a { color: inherit; }
   @media (max-width: 520px) { .two { grid-template-columns: 1fr; } .clock { min-width: 0; width: 100%; } }
@@ -95,6 +103,7 @@
 <main>
   <header>
     <div>
+      <div class="eyebrow">Energy market analysis</div>
       <h1>DE-LU day-ahead power price forecast</h1>
       <p class="sub" id="subtitle"></p>
     </div>
@@ -128,6 +137,18 @@
   <h2 style="margin:26px 0 0;font-size:17px">One year of out-of-sample forecasts</h2>
   <section class="grid kpis" id="kpis" style="margin-top:10px"></section>
 
+  <section class="card" style="margin-top:14px">
+    <h2>How the test was run</h2>
+    <p class="note" id="method-note"></p>
+    <div class="tl" id="method-tl" role="img"></div>
+    <div class="legend">
+      <span><i class="key box" style="background:var(--text-muted);opacity:.55"></i><span id="tl-train"></span></span>
+      <span><i class="key box" style="background:var(--series-3)"></i><span id="tl-calib"></span></span>
+      <span><i class="key box" style="background:var(--series-1)"></i><span id="tl-test"></span></span>
+    </div>
+    <ol class="steps" id="method-steps"></ol>
+  </section>
+
   <div class="filters" role="group" aria-label="Period shown">
     <span class="lbl">Show</span>
     <button class="chip" data-days="7">7 days</button>
@@ -152,6 +173,13 @@
       <summary>Show these values as a table</summary>
       <div class="scroll"><table class="data" id="main-table"></table></div>
     </details>
+  </section>
+
+  <section class="card" style="margin-top:14px">
+    <h2>Daily record</h2>
+    <p class="note" id="daily-note"></p>
+    <div class="scroll tall"><table class="data" id="daily-table"></table></div>
+    <p class="note" style="margin-top:8px">Base model, one row per delivery day, newest first. Error of the average is forecast minus realised: a positive value means the forecast was too high. Direction is the share of the day's hours where the forecast correctly said whether the price would be above or below the same hour of the previous day.</p>
   </section>
 
   <section class="grid two">
@@ -488,6 +516,37 @@
       h("td", r, fmt(series[2].values[i]));
     });
 
+    // daily record over the slice
+    var dgroups = {}, dorder = [];
+    idx.forEach(function (i) { var d = dayOf[i]; if (!dgroups[d]) { dgroups[d] = []; dorder.push(d); } dgroups[d].push(i); });
+    var dt = document.getElementById("daily-table"); dt.textContent = "";
+    var dh = h("tr", h("thead", dt));
+    ["Delivery day", "Realised avg", "Forecast avg", "Error of avg", "Hourly MAE", "Naive MAE", "Beat naive", "Direction right", "Inside 90% band"].forEach(function (t) { h("th", dh, t); });
+    var dbody = h("tbody", dt), tot = { n: 0, beat: 0, high: 0, low: 0, dirOk: 0, dirN: 0, inside: 0, hours: 0, biasSum: 0 };
+    var drows = dorder.map(function (d) {
+      var g = dgroups[d], a = mean(g.map(function (i) { return H.actual[i]; })), f = mean(g.map(function (i) { return H.base[i]; }));
+      var mae = mean(g.map(function (i) { return Math.abs(H.base[i] - H.actual[i]); })), nmae = mean(g.map(function (i) { return Math.abs(H.naive[i] - H.actual[i]); }));
+      var ok = 0, n = 0, ins = 0;
+      g.forEach(function (i) {
+        if (H.actual[i] >= H.lo[i] && H.actual[i] <= H.hi[i]) ins++;
+        if (i >= 24) { var prev = H.actual[i - 24]; n++; if ((H.base[i] > prev) === (H.actual[i] > prev)) ok++; }
+      });
+      tot.n++; if (mae < nmae) tot.beat++; if (f > a) tot.high++; else tot.low++;
+      tot.dirOk += ok; tot.dirN += n; tot.inside += ins; tot.hours += g.length; tot.biasSum += f - a;
+      return { d: d, a: a, f: f, mae: mae, nmae: nmae, dir: n ? 100 * ok / n : null, ins: 100 * ins / g.length };
+    });
+    drows.slice().reverse().forEach(function (r) {
+      var tr = h("tr", dbody), e = r.f - r.a;
+      h("td", tr, r.d); h("td", tr, fmt(r.a)); h("td", tr, fmt(r.f)); h("td", tr, (e > 0 ? "+" : "") + fmt(e));
+      h("td", tr, fmt(r.mae)); h("td", tr, fmt(r.nmae)); h("td", tr, r.mae < r.nmae ? "yes" : "no");
+      h("td", tr, r.dir == null ? "-" : fmt(r.dir, 0) + "%"); h("td", tr, fmt(r.ins, 0) + "%");
+    });
+    var mb = tot.biasSum / tot.n;
+    document.getElementById("daily-note").textContent = tot.n + " delivery days in the selected period. The forecast beat the naive benchmark on " + tot.beat +
+      " of them (" + fmt(100 * tot.beat / tot.n, 0) + "%). It called the direction correctly in " + fmt(100 * tot.dirOk / tot.dirN) + "% of hours, and " +
+      fmt(100 * tot.inside / tot.hours) + "% of hours fell inside the 90% interval. The daily average was forecast too high on " + tot.high + " days and too low on " +
+      tot.low + ", by " + (mb > 0 ? "+" : "") + fmt(mb, 2) + " €/MWh on average. All values in €/MWh.";
+
     // model errors over the slice
     var act = pick("actual"), err = function (key) { var p = pick(key); return mean(p.map(function (v, i) { return v == null || act[i] == null ? null : Math.abs(v - act[i]); })); };
     var rows = [
@@ -520,6 +579,29 @@
   state.days = 7;
   render();
 
+  // ---------- how the test was run ----------
+  (function () {
+    var dayMs = 86400000, d0 = new Date(M.data_start + "T00:00:00Z"), ts = new Date(M.test_start + "T00:00:00Z"), te = new Date(M.test_end + "T00:00:00Z");
+    var cs = new Date(ts - M.calib_days * dayMs), iso = function (d) { return d.toISOString().slice(0, 10); };
+    var warm = 8, f0 = new Date(+d0 + warm * dayMs);  // the first 8 days only feed the lagged inputs
+    var firstTrain = Math.round((cs - f0) / dayMs), lastTrain = Math.round((te - f0) / dayMs);
+    document.getElementById("method-note").textContent = "Walk-forward validation with an expanding window. All data runs from " + M.data_start + " to " + M.data_end +
+      " (" + M.hours_total.toLocaleString("en-GB") + " hours). The first " + warm + " days only supply lagged inputs. The charts below show only the test period, because those are the only forecasts that count.";
+    var tl = document.getElementById("method-tl");
+    [["tr", firstTrain], ["ca", M.calib_days], ["te", M.test_days]].forEach(function (p) { var b = document.createElement("div"); b.className = p[0]; b.style.flex = p[1] + " 1 0"; tl.appendChild(b); });
+    tl.setAttribute("aria-label", "Timeline: " + firstTrain + " days of first training data, " + M.calib_days + " days of interval calibration, " + M.test_days + " test days");
+    document.getElementById("tl-train").textContent = "First training window: " + iso(f0) + " to " + iso(new Date(cs - dayMs)) + " (" + firstTrain + " days)";
+    document.getElementById("tl-calib").textContent = "Interval calibration start-up: " + iso(cs) + " to " + iso(new Date(ts - dayMs)) + " (" + M.calib_days + " days)";
+    document.getElementById("tl-test").textContent = "Test: " + M.test_start + " to " + M.test_end + " (" + M.test_days + " days)";
+    var ol = document.getElementById("method-steps");
+    [["Train.", " For each delivery day the models are fitted again from scratch on every earlier day, so the training set grows from " + firstTrain + " to " + lastTrain + " days. A day is never in its own training data."],
+     ["Forecast.", " The fitted model forecasts the 24 hours of that one day, using only inputs known when the auction closes at 12:00 the day before."],
+     ["Score.", " The forecast is compared with the realised price, hour by hour, and with a naive benchmark (the same hour one week earlier)."],
+     ["Calibrate.", " The 90% interval for each day is widened or narrowed using only the errors of the previous " + M.calib_days + " days."],
+     ["Repeat.", " The window moves forward one day: " + M.test_days + " separate fits and " + M.test_hours.toLocaleString("en-GB") + " scored hours in total."]
+    ].forEach(function (t) { var li = document.createElement("li"), b = document.createElement("b"); b.textContent = t[0]; li.appendChild(b); li.appendChild(document.createTextNode(t[1])); ol.appendChild(li); });
+  })();
+
   // ---------- live forecast ----------
   var L = window.LIVE_DATA;
   if (L && L.days && L.days.length) {
@@ -545,14 +627,16 @@
     var rec = L.record;
     document.getElementById("live-record").textContent = rec.days
       ? "Track record, forecasts issued before the auction closed: " + rec.days + " days, mean absolute error " + fmt(rec.mae, 2) +
-        " €/MWh against " + fmt(rec.naive_mae, 2) + " for the naive baseline, interval coverage " + fmt(rec.coverage) + "%."
+        " €/MWh against " + fmt(rec.naive_mae, 2) + " for the naive baseline, direction right in " + fmt(rec.direction) + "% of hours, interval coverage " + fmt(rec.coverage) + "%."
       : "Track record: no forecast issued before an auction close has been scored yet. The first scheduled run starts it.";
     var lt = document.getElementById("live-table"), lh = h("tr", lt);
-    ["Delivery day", "Issued (UTC)", "Before auction close", "MAE", "Naive MAE"].forEach(function (t) { h("th", lh, t); });
+    ["Delivery day", "Issued (UTC)", "Before auction close", "MAE", "Naive MAE", "Error of avg", "Direction right", "Inside 90% band"].forEach(function (t) { h("th", lh, t); });
     liveDays.slice().reverse().forEach(function (d) {
       var r = h("tr", lt);
       h("td", r, d.day); h("td", r, d.issued_at_utc.replace("T", " ").replace("Z", ""));
       h("td", r, d.before_gate_closure ? "yes" : "no"); h("td", r, d.scored ? fmt(d.mae, 2) : "pending"); h("td", r, d.scored ? fmt(d.naive_mae, 2) : "pending");
+      h("td", r, d.scored && d.bias != null ? (d.bias > 0 ? "+" : "") + fmt(d.bias, 2) : "pending");
+      h("td", r, d.scored && d.direction != null ? fmt(d.direction, 0) + "%" : "pending"); h("td", r, d.scored && d.coverage != null ? fmt(d.coverage, 0) + "%" : "pending");
     });
   }
   function hourOf24(t) {
