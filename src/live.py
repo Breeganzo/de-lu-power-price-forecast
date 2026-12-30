@@ -127,6 +127,9 @@ def write_dashboard_file(frame: pd.DataFrame, forecasts: pd.DataFrame) -> dict:
     f.index = pd.to_datetime(f["delivery_hour"], utc=True).dt.tz_convert(TIMEZONE)
     f["actual"] = frame[TARGET].reindex(f.index).values
     f["naive"] = frame[TARGET].shift(168).reindex(f.index).values
+    f["prev_day"] = frame[TARGET].shift(24).reindex(f.index).values
+    f["dir_ok"] = (f["forecast"] > f["prev_day"]) == (f["actual"] > f["prev_day"])
+    f["inside"] = (f["actual"] >= f["lower"]) & (f["actual"] <= f["upper"])
     f["day"] = f.index.strftime("%Y-%m-%d")
 
     days = []
@@ -146,6 +149,9 @@ def write_dashboard_file(frame: pd.DataFrame, forecasts: pd.DataFrame) -> dict:
             "actual": [None if pd.isna(v) else round(float(v), 2) for v in g["actual"]],
             "mae": round(float((g["actual"] - g["forecast"]).abs().mean()), 2) if scored else None,
             "naive_mae": round(float((g["actual"] - g["naive"]).abs().mean()), 2) if scored else None,
+            "bias": round(float((g["forecast"] - g["actual"]).mean()), 2) if scored else None,
+            "direction": round(float(100 * g["dir_ok"].mean()), 1) if scored else None,
+            "coverage": round(float(100 * g["inside"].mean()), 1) if scored else None,
         })
 
     counted = f[f["before_gate_closure"].astype(bool) & f["actual"].notna()]
@@ -154,8 +160,9 @@ def write_dashboard_file(frame: pd.DataFrame, forecasts: pd.DataFrame) -> dict:
         record.update({
             "mae": round(float((counted["actual"] - counted["forecast"]).abs().mean()), 2),
             "naive_mae": round(float((counted["actual"] - counted["naive"]).abs().mean()), 2),
-            "coverage": round(float(100 * ((counted["actual"] >= counted["lower"])
-                                           & (counted["actual"] <= counted["upper"])).mean()), 1),
+            "coverage": round(float(100 * counted["inside"].mean()), 1),
+            "direction": round(float(100 * counted["dir_ok"].mean()), 1),
+            "bias": round(float((counted["forecast"] - counted["actual"]).mean()), 2),
         })
     payload = {
         "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
