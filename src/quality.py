@@ -230,7 +230,7 @@ def generate_qa_report(df: pd.DataFrame) -> str:
         for g in gaps[:10]:
             report.append(f"- Gap at: {g['start']}")
     else:
-        report.append("No gaps detected — continuous hourly series.\n")
+        report.append("No gaps detected. The hourly series is continuous.\n")
 
     # Negative prices
     neg_prices = (df["price_eur_mwh"] < 0).sum()

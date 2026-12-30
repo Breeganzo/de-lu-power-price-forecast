@@ -300,6 +300,24 @@ docs/                       dashboard and report
 logs/pipeline.log           log of the last full run
 ```
 
+## Future scope
+
+The ridge comparison shows that the limit here is information, not model size. Each extension below adds information or moves the evaluation closer to a real decision. They are listed in the order I would do them.
+
+| Step | Why it matters | What it needs |
+|------|----------------|---------------|
+| Weather forecasts available before the auction | The operator forecasts halve the error but arrive too late. A numerical weather forecast issued the evening before gives the same kind of signal in time. | Archived forecast runs (for example ICON from DWD open data, or ECMWF open data), stored with their issue time so the look-ahead tests can cover them. |
+| Gas and carbon prices | They set the marginal cost of the thermal plants that often set the power price. Gas-fired output is only a proxy. | Daily settlement prices for TTF or THE gas and EU emission allowances. These are licensed exchange data, so this needs a data subscription or a published free series. |
+| Neighbouring zones and cross-border flows | DE-LU is coupled with its neighbours, and imports and exports move the price. | ENTSO-E Transparency Platform access (free API token) for prices, flows and transfer capacities of adjacent zones. |
+| Plant outages | Planned and forced outages shift the supply curve. | The ENTSO-E unavailability feed or the EEX transparency data, parsed into available capacity per fuel. |
+| Quarter-hour forecasts | The auction has cleared in 15-minute steps since October 2025, and batteries earn money on that shape. | A full year of 15-minute prices (available from October 2026), then the same pipeline at higher resolution. |
+| Probabilistic evaluation | The interval is checked for coverage only. A full distribution allows pinball loss and CRPS, and risk measures for a position. | More quantiles per fit, about five times the computing time of the current study. |
+| Storage dispatch | The hour-selection test ignores efficiency, state of charge and cycling limits. | A small linear programme for a battery, run on the forecast and settled at realised prices. |
+| Other zones and a longer test | One zone and one year cannot show how general the results are. | The same code on other SMARD or ENTSO-E zones, and more years as they accrue. |
+| Carbon intensity | For environmental finance, the emissions of the marginal plant matter as much as its price. | Generation by fuel (already on SMARD) with emission factors, to forecast hourly carbon intensity next to the price. |
+
+The live forecast itself is the longest-running experiment: every day adds one scored forecast, and after a few months the live record can be compared with the backtest.
+
 ## Optional language-model step
 
 With a `GROQ_API_KEY` in `.env`, a hosted model proposes extra data validation rules, which the pipeline runs itself in a restricted namespace, and writes short notes on the feature importances and metrics. Every prompt and answer is logged to `logs/ai_run.jsonl`. No number in the reports comes from the model, and the committed outputs were produced without it.

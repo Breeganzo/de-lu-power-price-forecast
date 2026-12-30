@@ -70,7 +70,7 @@ Duplicate timestamps: **0**
 
 ## Gaps
 
-No gaps detected — continuous hourly series.
+No gaps detected. The hourly series is continuous.
 
 
 ## Notable Observations
