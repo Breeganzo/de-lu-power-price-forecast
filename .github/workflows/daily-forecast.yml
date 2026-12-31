@@ -4,11 +4,10 @@ name: Daily forecast
 # Berlin time, scores earlier forecasts, and updates the dashboard.
 on:
   schedule:
-    # A forecast is never overwritten, so the later slots only matter when
-    # an earlier one was skipped or delayed.
-    - cron: "30 6 * * *"   # 06:30 UTC = 07:30 CET / 08:30 CEST = 12:00 IST
-    - cron: "30 7 * * *"   # 07:30 UTC = 08:30 CET / 09:30 CEST = 13:00 IST
-    - cron: "45 8 * * *"   # 08:45 UTC = 09:45 CET / 10:45 CEST = 14:15 IST
+    # A forecast is never overwritten, so the later slots only matter when an
+    # earlier one was skipped. GitHub starts scheduled runs late, sometimes by
+    # hours, so the slots are many, early, and away from the full hour.
+    - cron: "17 4-9 * * *"   # 04:17 to 09:17 UTC = 05:17 to 10:17 CET = 09:47 to 14:47 IST
   workflow_dispatch:
 
 permissions:

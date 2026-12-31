@@ -108,6 +108,15 @@
     .chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .chart svg { min-width: 560px; }
   }
+  .controls { display: flex; gap: 22px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .controls label { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 12.5px; min-width: 220px; flex: 1; }
+  .controls label b { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .controls input[type=range] { width: 100%; accent-color: var(--series-1); }
+  .controls input[type=range]:focus-visible { outline: 2px solid var(--series-1); outline-offset: 4px; }
+  .minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0 0 12px; }
+  .mini .label { color: var(--text-secondary); font-size: 12.5px; }
+  .mini .value { font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .mini .hint { color: var(--text-muted); font-size: 12px; }
 </style>
 </head>
 <body class="viz-root">
@@ -239,6 +248,39 @@
       <h2>Choosing hours with the forecast</h2>
       <p class="note" id="capture-note"></p>
       <div class="wide"><table class="data" id="capture-table"></table></div>
+    </div>
+  </section>
+
+  <section class="card" id="battery" style="margin-top:14px">
+    <h2>Try it: a battery steered by the forecast</h2>
+    <p class="note">A 1 MW battery buys in the hours the forecast ranks cheapest and sells in the hours it ranks dearest, every day of the test year, settled at the realised prices. Move the sliders. Before all costs, price taker, no trading is claimed.</p>
+    <div class="controls">
+      <label>Storage: <b id="bat-hours-val"></b>
+        <input type="range" id="bat-hours" min="1" max="8" step="1" value="4" aria-label="Hours of storage"></label>
+      <label>Round-trip efficiency: <b id="bat-eff-val"></b>
+        <input type="range" id="bat-eff" min="70" max="100" step="1" value="85" aria-label="Round-trip efficiency in percent"></label>
+    </div>
+    <div class="minis" id="bat-kpis"></div>
+    <div class="legend">
+      <span><i class="key" style="border-color:var(--series-3)"></i>Steered by last week's prices</span>
+      <span><i class="key" style="border-color:var(--series-1)"></i>Steered by the forecast</span>
+      <span><i class="key" style="border-color:var(--actual)"></i>Perfect foresight</span>
+    </div>
+    <div class="chart" id="bat-chart"></div>
+    <p class="note" id="bat-note" style="margin:8px 0 0"></p>
+  </section>
+
+  <section class="grid two">
+    <div class="card">
+      <h2>Wind, solar and the price</h2>
+      <p class="note" id="green-note"></p>
+      <div class="filters" role="group" aria-label="Year shown" id="green-years" style="margin:0 0 10px"></div>
+      <div class="chart" id="green-chart"></div>
+    </div>
+    <div class="card">
+      <h2>When prices go negative</h2>
+      <p class="note" id="neg-note"></p>
+      <div class="chart" id="neg-chart"></div>
     </div>
   </section>
 
@@ -469,6 +511,113 @@
   var state = { days: 14, end: M.test_end };
   var endInput = document.getElementById("end-date");
   endInput.min = M.test_start; endInput.max = M.test_end; endInput.value = M.test_end;
+
+  // ---------- battery what-if: computed in the browser from the hourly test data ----------
+  (function () {
+    var days = [], cur = null;
+    for (var i = 0; i < H.t.length; i++) {
+      if (!cur || cur.day !== dayOf[i]) { cur = { day: dayOf[i], idx: [] }; days.push(cur); }
+      cur.idx.push(i);
+    }
+    var STEER = [["naive", H.naive], ["base", H.base], ["actual", H.actual]];
+    var hoursIn = document.getElementById("bat-hours"), effIn = document.getElementById("bat-eff");
+    function dayResult(idx, steer, n, eff) {
+      var order = idx.filter(function (i) { return steer[i] != null && H.actual[i] != null; })
+        .sort(function (a, b) { return steer[a] - steer[b]; });
+      if (order.length < 2 * n) return null;
+      var buy = 0, sell = 0;
+      for (var k = 0; k < n; k++) { buy += H.actual[order[k]]; sell += H.actual[order[order.length - 1 - k]]; }
+      return eff * sell - buy;                       // EUR for 1 MW: n MWh bought, n x efficiency MWh sold
+    }
+    function run() {
+      var n = +hoursIn.value, eff = +effIn.value / 100;
+      document.getElementById("bat-hours-val").textContent = n + (n === 1 ? " hour" : " hours") + " (1 MW / " + n + " MWh)";
+      document.getElementById("bat-eff-val").textContent = effIn.value + "%";
+      var total = {}, losing = {}, monthly = {}, counted = 0;
+      STEER.forEach(function (s) { total[s[0]] = 0; losing[s[0]] = 0; monthly[s[0]] = months.map(function () { return 0; }); });
+      days.forEach(function (d) {
+        var r = STEER.map(function (s) { return dayResult(d.idx, s[1], n, eff); });
+        if (r.some(function (v) { return v == null; })) return;
+        counted++;
+        var mi = months.indexOf(d.day.slice(0, 7));
+        STEER.forEach(function (s, j) {
+          total[s[0]] += r[j]; if (r[j] < 0) losing[s[0]]++;
+          if (mi >= 0) monthly[s[0]][mi] += r[j];
+        });
+      });
+      var eur = function (v) { return Math.round(v).toLocaleString("en") + " €"; };
+      var host = document.getElementById("bat-kpis"); host.textContent = "";
+      [
+        ["Steered by the forecast", eur(total.base), (100 * total.base / total.actual).toFixed(1) + "% of perfect foresight"],
+        ["Steered by last week's prices", eur(total.naive), "No model. The forecast adds " + eur(total.base - total.naive)],
+        ["Perfect foresight", eur(total.actual), "The most this rule could have earned"],
+        ["Losing days, forecast", String(losing.base), "Of " + counted + " days. Last week's prices: " + losing.naive]
+      ].forEach(function (k) {
+        var c = h("div", host, undefined, "mini");
+        h("div", c, k[0], "label"); h("div", c, k[1], "value"); h("div", c, k[2], "hint");
+      });
+      lineChart(document.getElementById("bat-chart"), {
+        width: 1120, height: 250, zero: true, aria: "Battery result by month and steering", labels: months, xTicks: 12,
+        xLabel: function (i) { return months[i].slice(2); }, tipLabel: function (i) { return months[i] + ", € per month"; },
+        series: [["naive", "Last week's prices"], ["base", "Forecast"], ["actual", "Perfect foresight"]].map(function (s) {
+          return { key: s[0], name: s[1], color: COLORS[s[0]], values: monthly[s[0]].map(function (v) { return Math.round(v); }) };
+        })
+      });
+      document.getElementById("bat-note").textContent =
+        "€ per month over " + counted + " delivery days. The rule trades every day, also when the spread does not cover the losses, " +
+        "so a low efficiency shows more losing days. A real schedule would skip those days and respect the state of charge hour by hour.";
+    }
+    hoursIn.addEventListener("input", run); effIn.addEventListener("input", run);
+    run();
+  })();
+
+  // ---------- wind, solar and the price: daily history ----------
+  (function () {
+    var G = D.history, BANDS = [[0, 30], [30, 45], [45, 60], [60, 75], [75, Infinity]];
+    var yearOf = G.t.map(function (t) { return berlinDay.format(new Date(t * 1000)).slice(0, 4); });
+    var years = yearOf.filter(function (y, i) { return yearOf.indexOf(y) === i; });
+    var host = document.getElementById("green-years"), chosen = "all";
+    function draw() {
+      var sums = BANDS.map(function () { return { p: 0, n: 0 }; });
+      for (var i = 0; i < G.t.length; i++) {
+        if (chosen !== "all" && yearOf[i] !== chosen) continue;
+        if (G.price[i] == null || !G.load_gw[i]) continue;
+        var share = 100 * (G.wind_gw[i] + G.solar_gw[i]) / G.load_gw[i];
+        for (var b = 0; b < BANDS.length; b++) if (share >= BANDS[b][0] && share < BANDS[b][1]) { sums[b].p += G.price[i]; sums[b].n++; }
+      }
+      var rows = [];
+      BANDS.forEach(function (b, j) {
+        if (!sums[j].n) return;
+        rows.push({ label: b[1] === Infinity ? "Over " + b[0] + "% of demand" : b[0] + " to " + b[1] + "% of demand",
+                    value: Math.max(0, sums[j].p / sums[j].n), color: "var(--series-3)", extra: ["Days", String(sums[j].n)] });
+      });
+      barChart(document.getElementById("green-chart"), rows, { aria: "Average day-ahead price by share of wind and solar", unit: " €/MWh", digits: 1, measure: "Average price", labelW: 170 });
+      var lo = rows[0], hi = rows[rows.length - 1];
+      document.getElementById("green-note").textContent = "Average daily price by the share of demand that wind and solar covered that day, " +
+        (chosen === "all" ? G.t.length.toLocaleString("en") + " days since " + M.data_start : chosen) + ". " +
+        (rows.length > 1 ? "Greenest days: " + fmt(hi.value) + " €/MWh. Least green: " + fmt(lo.value) + " €/MWh." : "");
+      Array.prototype.forEach.call(host.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(b.dataset.year === chosen)); });
+    }
+    [["all", "All years"]].concat(years.map(function (y) { return [y, y]; })).forEach(function (y) {
+      var b = h("button", host, y[1], "chip"); b.dataset.year = y[0];
+      b.addEventListener("click", function () { chosen = y[0]; draw(); });
+    });
+    draw();
+
+    var neg = [], total = 0;
+    for (var hr = 0; hr < 24; hr++) neg.push(0);
+    for (var i = 0; i < H.actual.length; i++) if (H.actual[i] != null && H.actual[i] < 0) { neg[hourOf[i]]++; total++; }
+    var peak = neg.indexOf(Math.max.apply(null, neg));
+    document.getElementById("neg-note").textContent = total.toLocaleString("en") + " of " + M.test_hours.toLocaleString("en") +
+      " hours in the test year cleared below zero, most often at " + String(peak).padStart(2, "0") + ":00 Berlin time, when solar output peaks. " +
+      "Storage and flexible demand are paid to take power in those hours.";
+    lineChart(document.getElementById("neg-chart"), {
+      width: 560, height: 250, zero: true, aria: "Hours with a negative price by hour of day", labels: neg, xTicks: 8,
+      xLabel: function (i) { return String(i).padStart(2, "0"); }, tipLabel: function (i) { return String(i).padStart(2, "0") + ":00 to " + String(i + 1).padStart(2, "0") + ":00"; },
+      series: [{ key: "neg", name: "Negative hours", values: neg, color: "var(--series-2)" }]
+    });
+  })();
+
 
   function slice() {
     var endIdx = dayOf.lastIndexOf(state.end);

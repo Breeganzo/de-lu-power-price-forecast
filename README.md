@@ -307,7 +307,13 @@ python3 -m src.live
 
 Each run downloads the hours published since the study period, fits the models on everything known, forecasts the 24 hours of tomorrow, appends the forecast to `data/live/forecasts.csv` with the time it was issued, scores every earlier forecast whose prices have since been published, and rewrites `docs/live.js` for the dashboard.
 
-The workflow in `.github/workflows/daily-forecast.yml` runs this every day at 07:30 UTC (08:30 or 09:30 in Berlin, 13:00 in India), well before the 12:00 close, and commits the result. Two more slots, at 06:30 and 08:45 UTC, cover a skipped or delayed run. A forecast is never overwritten, and one issued after the close is flagged and left out of the track record.
+The workflow in `.github/workflows/daily-forecast.yml` runs this six times every morning, at 17 minutes past each hour from 04:17 to 09:17 UTC, and commits the result. The first run that succeeds issues the forecast; the others find it on file and change nothing. The slots are many and early because GitHub starts scheduled runs late, sometimes by hours: on 31 December 2026 a run due by 08:45 UTC started at 15:36 UTC, after the close. A forecast is never overwritten, and one issued after the close is flagged and left out of the track record.
+
+To start a run by hand:
+
+```bash
+gh workflow run daily-forecast.yml -R Breeganzo/de-lu-power-price-forecast
+```
 
 The live run uses only inputs that are already published. SMARD posts measured wind and solar output about three days late, later than the system operators' own publication, so on a given morning up to seven of the 26 base features can be missing; the live model is then fitted without them. The year-long study assumes measured data is available two days after the fact, which is what the transparency regulation requires of the operators.
 
@@ -319,6 +325,12 @@ Two sections answer the questions a reader asks first:
 
 - **How the test was run** shows the timeline: the first training window (9 January 2023 to 2 November 2025, 1,029 days), the 28 days that start up the interval calibration, and the 365 test days. The training window grows by one day at every step.
 - **Daily record** lists every delivery day in the selected period with the realised and forecast average price, the error of that average and its sign, the hourly error against the naive benchmark, the share of hours where the direction of the price move was called correctly, and the share of hours inside the 90% interval.
+
+Three sections are interactive and are computed in the browser from the same data:
+
+- **Try it: a battery steered by the forecast.** Choose the hours of storage and the round-trip efficiency. A 1 MW battery then buys in the hours the forecast ranks cheapest and sells in the dearest, every day of the test year, settled at realised prices, next to the same battery steered by last week's prices and by hindsight. With four hours and no losses it reproduces the hour-selection table.
+- **Wind, solar and the price.** The average daily price by the share of demand that wind and solar covered, for all years or one. On the greenest days power is several times cheaper.
+- **When prices go negative.** The hours of the test year that cleared below zero, by hour of day. They cluster around the solar peak, which is where storage and flexible demand earn their place.
 
 ## Project structure
 
