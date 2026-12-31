@@ -4,7 +4,11 @@ name: Daily forecast
 # Berlin time, scores earlier forecasts, and updates the dashboard.
 on:
   schedule:
+    # A forecast is never overwritten, so the later slots only matter when
+    # an earlier one was skipped or delayed.
+    - cron: "30 6 * * *"   # 06:30 UTC = 07:30 CET / 08:30 CEST = 12:00 IST
     - cron: "30 7 * * *"   # 07:30 UTC = 08:30 CET / 09:30 CEST = 13:00 IST
+    - cron: "45 8 * * *"   # 08:45 UTC = 09:45 CET / 10:45 CEST = 14:15 IST
   workflow_dispatch:
 
 permissions:
@@ -37,12 +41,12 @@ jobs:
 
       - name: Commit the forecast
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "Breeganzo"
+          git config user.email "anthonybreeganzo02@gmail.com"
           git add data/live docs/live.js
           if git diff --cached --quiet; then
             echo "Nothing new to commit"
           else
-            git commit -m "Daily forecast $(date -u +%Y-%m-%d)"
+            git commit -m "Daily forecast $(date -u +"%d %b %Y")"
             git push
           fi

@@ -96,7 +96,7 @@ The numbers in the Results section are different: they describe the fixed test y
 <details>
 <summary><b>What runs in the pipeline on GitHub?</b></summary>
 
-One workflow, `.github/workflows/daily-forecast.yml`, every day at 07:30 UTC:
+One workflow, `.github/workflows/daily-forecast.yml`, every day at 07:30 UTC, with a slot an hour earlier and one later in case a run is skipped:
 
 1. Install the dependencies.
 2. Run the look-ahead tests. If a feature reads data from after the auction close, the run stops here.
@@ -307,7 +307,7 @@ python3 -m src.live
 
 Each run downloads the hours published since the study period, fits the models on everything known, forecasts the 24 hours of tomorrow, appends the forecast to `data/live/forecasts.csv` with the time it was issued, scores every earlier forecast whose prices have since been published, and rewrites `docs/live.js` for the dashboard.
 
-The workflow in `.github/workflows/daily-forecast.yml` runs this every day at 07:30 UTC (08:30 or 09:30 in Berlin, 13:00 in India), well before the 12:00 close, and commits the result. A forecast is never overwritten, and one issued after the close is flagged and left out of the track record.
+The workflow in `.github/workflows/daily-forecast.yml` runs this every day at 07:30 UTC (08:30 or 09:30 in Berlin, 13:00 in India), well before the 12:00 close, and commits the result. Two more slots, at 06:30 and 08:45 UTC, cover a skipped or delayed run. A forecast is never overwritten, and one issued after the close is flagged and left out of the track record.
 
 The live run uses only inputs that are already published. SMARD posts measured wind and solar output about three days late, later than the system operators' own publication, so on a given morning up to seven of the 26 base features can be missing; the live model is then fitted without them. The year-long study assumes measured data is available two days after the fact, which is what the transparency regulation requires of the operators.
 
