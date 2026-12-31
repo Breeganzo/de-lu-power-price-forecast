@@ -97,6 +97,17 @@
   footer { color: var(--text-muted); font-size: 12.5px; margin-top: 28px; }
   footer a, .sub a { color: inherit; }
   @media (max-width: 520px) { .two { grid-template-columns: 1fr; } .clock { min-width: 0; width: 100%; } }
+  /* Nothing may push the page wider than the screen: wide content scrolls inside its own box. */
+  .grid > *, .card { min-width: 0; }
+  .wide { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .wide table.data, .scroll table.data { min-width: 440px; }
+  table.data td, table.data th { white-space: nowrap; }
+  table.data td:first-child { white-space: normal; }
+  @media (max-width: 640px) {
+    main { padding: 18px 12px 40px; }
+    .chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .chart svg { min-width: 560px; }
+  }
 </style>
 </head>
 <body class="viz-root">
@@ -222,18 +233,19 @@
     <div class="card">
       <h2>Accuracy at product level</h2>
       <p class="note">Mean absolute error in €/MWh of daily and weekly averages, whole test period. Peak is Monday to Friday, 08:00 to 20:00.</p>
-      <table class="data" id="product-table"></table>
+      <div class="wide"><table class="data" id="product-table"></table></div>
     </div>
     <div class="card">
       <h2>Choosing hours with the forecast</h2>
       <p class="note" id="capture-note"></p>
-      <table class="data" id="capture-table"></table>
+      <div class="wide"><table class="data" id="capture-table"></table></div>
     </div>
   </section>
 
   <section class="card" style="margin-top:14px">
     <h2>How this market works</h2>
     <p class="note">DE-LU is one bidding zone covering Germany and Luxembourg. All times in this project are Berlin time (CET in winter, CEST in summer).</p>
+    <div class="wide">
     <table class="data">
       <tr><th>Step</th><th>Berlin time</th><th>India, winter (CET)</th><th>India, summer (CEST)</th></tr>
       <tr><td>Day-ahead auction closes, every day of the year</td><td>12:00</td><td>16:30 IST</td><td>15:30 IST</td></tr>
@@ -241,6 +253,7 @@
       <tr><td>Delivery day covered by the auction</td><td>00:00 to 24:00 next day</td><td>04:30 to 04:30 IST</td><td>03:30 to 03:30 IST</td></tr>
       <tr><td>Intraday trading for the same hours</td><td colspan="3" style="text-align:left">Continuous, around the clock, until shortly before each delivery period</td></tr>
     </table>
+    </div>
   </section>
 
   <footer id="footer"></footer>
